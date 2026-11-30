@@ -42,7 +42,7 @@ export async function POST(request:Request,{params}:{params:{id:string}}){
             !["DRAFT", "RETURNED_STAFF"].includes(letter.status)) {
           throw new Error("Dokumen utama dapat dilengkapi saat penyusunan draf.");
         }
-        const intake = letter.uses_secretariat && letter.status === "SECRETARIAT_INTAKE" && canHandleSecretariat(user.role);
+        const intake = letter.uses_secretariat && letter.status === "SECRETARIAT_INTAKE" && canHandleSecretariat(user);
         if (user.role !== "ROOT_ADMIN" && letter.created_by !== user.id && !intake &&
           !(workflow && canEditNotaDocument(user, letter, workflow))) {
           throw new Error("Akun ini tidak berwenang mengunggah dokumen asli.");

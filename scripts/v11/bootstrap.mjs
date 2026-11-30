@@ -153,6 +153,9 @@ try {
   const registerAcc = await readFile("database/migrations/2026-11-30-register-acc.sql", "utf8");
   await cn.query(registerAcc);
   await cn.query(registerAcc);
+  const secretariatAccess = await readFile("database/migrations/2026-11-30-secretariat-access.sql", "utf8");
+  await cn.query(secretariatAccess);
+  await cn.query(secretariatAccess);
   await cn.execute("INSERT INTO siap_v11_managers (scope,user_id) VALUES ('OPS',?),('KSU',?)",
     [accounts.ops.id, accounts.ksu.id]);
   await cn.execute("CREATE TABLE siap_v11_stage_marker (id CHAR(36) PRIMARY KEY)");

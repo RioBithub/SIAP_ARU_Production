@@ -14,6 +14,7 @@ export type SessionUser = {
   role: Role;
   unit_name: string | null;
   alias: string | null;
+  secretariat_access?: boolean;
   impersonatedByUserId?: string;
 };
 

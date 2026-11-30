@@ -17,9 +17,10 @@ const Dispositions = dynamic(() => import("@/components/DispositionsClient"), {
   loading: LoadingCorrespondence,
 });
 
-export default function CorrespondenceScreen({ view, user }: {
+export default function CorrespondenceScreen({ view, user, secretariatWorkspace }: {
   view: "INCOMING" | "INTERNAL" | "OUTGOING" | "DISPOSITIONS";
   user: SessionUser;
+  secretariatWorkspace?: boolean;
 }) {
-  return view === "DISPOSITIONS" ? <Dispositions user={user}/> : <Letters direction={view} user={user}/>;
+  return view === "DISPOSITIONS" ? <Dispositions user={user}/> : <Letters direction={view} user={user} secretariatWorkspace={secretariatWorkspace}/>;
 }

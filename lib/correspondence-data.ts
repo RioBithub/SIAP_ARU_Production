@@ -22,7 +22,7 @@ export async function listLetterActions(conn: Queryable, user: SessionUser, lett
 
 export async function hasActiveSecretariat(conn: Queryable = db) {
   const [rows] = await conn.query<RowDataPacket[]>(
-    "SELECT 1 FROM siap_users WHERE role='SECRETARIAT' AND is_active=1 LIMIT 1",
+    "SELECT 1 FROM siap_users WHERE is_active=1 AND (role='SECRETARIAT' OR secretariat_access=1) LIMIT 1",
   );
   return rows.length > 0;
 }

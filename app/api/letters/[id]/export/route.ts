@@ -13,7 +13,7 @@ export const runtime = "nodejs";
 export async function GET(request: Request, { params }: { params: { id: string } }) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ ok: false, error: "Silakan masuk." }, { status: 401 });
-  if (!canHandleSecretariat(user.role)) {
+  if (!canHandleSecretariat(user)) {
     return NextResponse.json({ ok: false, error: "Ekspor tersedia untuk Sekretariat dan Root Admin." }, { status: 403 });
   }
 

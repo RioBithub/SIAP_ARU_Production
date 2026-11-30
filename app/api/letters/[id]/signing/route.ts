@@ -70,7 +70,7 @@ export async function GET(_: Request, { params }: { params: { id: string } }) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ ok: false }, { status: 401 });
   const letter = await getAccessibleLetter(user, params.id);
-  if (!letter || (!canHandleSecretariat(user.role) && !canPrepareOutgoingSignature(user, letter))) {
+  if (!letter || (!canHandleSecretariat(user) && !canPrepareOutgoingSignature(user, letter))) {
     return NextResponse.json({ ok: false }, { status: 403 });
   }
   const job = await getJob(db, params.id);
@@ -82,7 +82,7 @@ export async function POST(request: Request, { params }: { params: { id: string 
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   const letter = await getAccessibleLetter(user, params.id);
-  if (!letter || (!canHandleSecretariat(user.role) && !canPrepareOutgoingSignature(user, letter))) {
+  if (!letter || (!canHandleSecretariat(user) && !canPrepareOutgoingSignature(user, letter))) {
     return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
   }
   const mode = mekariMode();

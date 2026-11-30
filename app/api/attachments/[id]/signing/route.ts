@@ -51,7 +51,7 @@ async function sourceFor(user: SessionUser, id: string, conn: Pick<PoolConnectio
   if (source.direction === "INTERNAL" && source.workflow_id) {
     const workflow = await v11Letter(source.letter_id, conn);
     if (source.attachment_kind !== "ORIGINAL") {
-      return workflow?.nota_signature_assistant_user_id !== user.id && canHandleSecretariat(user.role) &&
+      return workflow?.nota_signature_assistant_user_id !== user.id && canHandleSecretariat(user) &&
         await getAccessibleLetter(user, source.letter_id, conn) ? source : null;
     }
     const letter = await getAccessibleLetter(user, source.letter_id, conn);
@@ -63,7 +63,7 @@ async function sourceFor(user: SessionUser, id: string, conn: Pick<PoolConnectio
     const letter = await getAccessibleLetter(user, source.letter_id, conn);
     return letter && canPrepareOutgoingSignature(user, letter) ? source : null;
   }
-  return canHandleSecretariat(user.role) && await getAccessibleLetter(user, source.letter_id, conn) ? source : null;
+  return canHandleSecretariat(user) && await getAccessibleLetter(user, source.letter_id, conn) ? source : null;
 }
 
 async function findJob(conn: Pick<PoolConnection, "query">, id: string, lock = false) {

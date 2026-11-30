@@ -3,7 +3,7 @@
 import { FormEvent,useEffect,useMemo,useRef,useState } from "react";
 import type { Role, SessionUser } from "@/lib/types";
 import { PURGE_CONFIRMATION, REVIEW_ROLES, canHandleSecretariat, canReceiveDirectorNota, canRequestNotaDraft, isNotaDirector,
-  formatLetterFileSize as size, letterDirectionLabel, reviewRole } from "@/lib/correspondence-workflow";
+  formatLetterFileSize as size, hasSecretariatRole, letterDirectionLabel, reviewRole, SECRETARIAT_PATH, SECRETARIAT_SECTIONS } from "@/lib/correspondence-workflow";
 import Modal from "@/components/Modal";
 import StatusBadge, { statusLabel } from "@/components/StatusBadge";
 import BusinessDocumentFields, { BusinessDocumentSummary, ReferencePicker } from "@/components/BusinessDocumentFields";
@@ -29,10 +29,10 @@ import { PersekotFields, ReceiptFields, UnitField, WorkflowSummary } from "@/com
 
 type TrashOperation = "trash" | "restore" | "purge";
 type Direction="INCOMING"|"OUTGOING"|"INTERNAL";
-type Props={direction:Direction;user:SessionUser};
+type Props={direction:Direction;user:SessionUser;secretariatWorkspace?:boolean};
 type PendingAction={action:string;label:string;requiredComment?:boolean;issue?:boolean};
 
-type RoutingUser=SignatureAccount&{v11_scope?:ManagerScope};
+type RoutingUser=SignatureAccount&{v11_scope?:ManagerScope;secretariat_access?:number};
 type ReplyRecipient = { id: string; name: string; unit: string | null };
 type ReplyOrigin = {
   id: string; subject: string; confidentiality: string;
@@ -109,7 +109,7 @@ const INCOMING_TYPE_OPTIONS=[
   [SPK_INCOMING,"Surat Perintah Kerja (SPK) Masuk"],
   [INVOICE_INCOMING,"Invoice Masuk"],
 ] as const;
-export default function LettersClient({direction,user}:Props){
+export default function LettersClient({direction,user,secretariatWorkspace=false}:Props){
   const [rows,setRows]=useState<any[]>([]);
   const [formats,setFormats]=useState<any[]>([]);
   const [documentTypes,setDocumentTypes]=useState<any[]>([]);
@@ -119,7 +119,8 @@ export default function LettersClient({direction,user}:Props){
   const persekot=notaKind==="PERSEKOT";
   const [signatureMethod,setSignatureMethod]=useState("");
   const [signingReady,setSigningReady]=useState(false);
-  const [queue,setQueue]=useState(false);
+  const [queueOnly,setQueue]=useState(false);
+  const queue=secretariatWorkspace||queueOnly;
   const isRoot=user.role==="ROOT_ADMIN";
   const [trash,setTrash]=useState(false);
   const [trashTarget,setTrashTarget]=useState<{id:string;subject:string;operation:TrashOperation}|null>(null);
@@ -138,8 +139,9 @@ export default function LettersClient({direction,user}:Props){
   const [sourceLoading,setSourceLoading]=useState(false);
   const [notaAuthor,setNotaAuthor]=useState("");
   const [replyOrigin,setReplyOrigin]=useState<ReplyOrigin|null>(null);
-  const hasSecretariat=routingUsers.some(account=>account.role==="SECRETARIAT");
-  const incomingToSecretariat=direction==="INCOMING"&&(v11Enabled||(hasSecretariat&&!canHandleSecretariat(user.role)));
+  const hasSecretariat=routingUsers.some(hasSecretariatRole);
+  const handlesSecretariatQueue=canHandleSecretariat(user);
+  const incomingToSecretariat=direction==="INCOMING"&&(v11Enabled||(hasSecretariat&&!handlesSecretariatQueue));
   const officialManagers=routingUsers.filter(account=>account.role==="MANAGER"&&account.v11_scope);
   const directorAccounts=routingUsers.filter(account=>isNotaDirector(account.role));
   const noteAuthorRole=routingUsers.find(account=>account.id===notaAuthor)?.role || user.role;
@@ -327,7 +329,7 @@ export default function LettersClient({direction,user}:Props){
   }
 
   const canCreate=direction==="INTERNAL"||(direction==="OUTGOING"&&(canDraftOutgoing||(user.role==="FINANCE"&&sourceDispositionId)))
-    ||(direction==="INCOMING"&&(canDraftOutgoing||user.role==="SECRETARIAT"
+    ||(direction==="INCOMING"&&(canDraftOutgoing||handlesSecretariatQueue
       ||(hasSecretariat&&REVIEW_ROLES.some(role=>role===user.role))));
   const createLabel=direction==="INCOMING"?(incomingToSecretariat?"Serahkan Surat":"Registrasi Surat")
     :direction==="INTERNAL"?"Buat Nota Dinas":"Buat Draft Surat";
@@ -577,7 +579,7 @@ export default function LettersClient({direction,user}:Props){
     const own=user.role==="ROOT_ADMIN"||letter.created_by===user.id||detail.notaRouting?.authorId===user.id||
       (user.role==="STAFF"&&detail.notaRouting?.drafter?.id===user.id);
     const draft=["DRAFT","RETURNED_STAFF"].includes(letter.status);
-    if(letter.uses_secretariat&&letter.status==="SECRETARIAT_INTAKE") return own||canHandleSecretariat(user.role);
+    if(letter.uses_secretariat&&letter.status==="SECRETARIAT_INTAKE") return own||canHandleSecretariat(user);
     if(detail.v11||letter.uses_secretariat||detail.business?.managed||isInvoice(letter.document_type)) return own&&draft;
     return user.role==="ROOT_ADMIN"||(own&&draft);
   }
@@ -623,7 +625,7 @@ export default function LettersClient({direction,user}:Props){
     const letter=detail.letter;
     const s=letter.status;const d=letter.direction as Direction;
     const secretariat=Boolean(letter.uses_secretariat);
-    const handlesSecretariat=secretariat&&letter.current_role==="SECRETARIAT"&&canHandleSecretariat(user.role);
+    const handlesSecretariat=secretariat&&letter.current_role==="SECRETARIAT"&&canHandleSecretariat(user);
     const buttons:Array<[string,string,string,boolean?,boolean?]>=[];
     const draft=["DRAFT","RETURNED_STAFF"].includes(s);
     const author=detail.notaRouting?.authorId||letter.created_by;
@@ -643,7 +645,7 @@ export default function LettersClient({direction,user}:Props){
       buttons.push(["SUBMIT",detail.v11&&d==="INTERNAL"?"Ajukan Nota Dinas":"Ajukan ke Manager","btn-primary",false,false]);
     }
     const expected=s==="SECRETARIAT_REVIEW"&&secretariat?"SECRETARIAT":reviewRole(s);
-    const isAssignedReviewer=user.role==="ROOT_ADMIN"||(user.role===expected&&
+    const isAssignedReviewer=user.role==="ROOT_ADMIN"||((user.role===expected||(expected==="SECRETARIAT"&&handlesSecretariat))&&
       (!letter.current_owner_user_id||letter.current_owner_user_id===user.id));
     if(expected&&isAssignedReviewer){
       if(d==="OUTGOING"){
@@ -701,7 +703,8 @@ export default function LettersClient({direction,user}:Props){
     (file.attachment_kind==="ORIGINAL"&&file.id===detail?.originalId&&!detail.notaDocument&&direction!=="OUTGOING")))
       .map((file:any)=>file.id===detail?.draftDocument?.source?.id?{...file,slots:detail.draftDocument.slots}:file);
 
-  const pageDescription=direction==="INCOMING"
+  const pageDescription=secretariatWorkspace?"Registrasi surat masuk, terbitkan surat keluar, dan tangani bantuan tanda tangan Nota Dinas."
+    :direction==="INCOMING"
     ?"Registrasi surat eksternal yang diterima perusahaan, review, return, attachment, dan histori."
     :direction==="OUTGOING"
       ?"Susun draf, ikuti review Manager dan Dirops, lalu proses penerbitan setelah ACC Dirut."
@@ -711,7 +714,7 @@ export default function LettersClient({direction,user}:Props){
   const yearOptions=Array.from({length:7},(_,i)=>String(currentYear-i));
   function resetFilters(nextTrash=trash) {
     setQ("");setStatus("");setDocType("");setYear("");setQueue(false);
-    void load({q:"",status:"",docType:"",year:"",queue:false,trash:nextTrash});
+    void load({q:"",status:"",docType:"",year:"",queue:secretariatWorkspace,trash:nextTrash});
   }
 
   useEffect(()=>{
@@ -771,16 +774,21 @@ export default function LettersClient({direction,user}:Props){
     :trashTarget?.operation==="restore"?"Pulihkan Surat":"Pindah ke Sampah";
 
   return <main className="page">
-    <div className="page-head"><div><h2>{letterDirectionLabel(direction)}</h2><p>{pageDescription}</p></div><div style={{display:"flex",gap:8,flexWrap:"wrap",justifyContent:"flex-end"}}>{direction!=="INCOMING"&&["ROOT_ADMIN","STAFF","MANAGER","DIRECTOR_OPS","PRESIDENT_DIRECTOR"].includes(user.role)&&<a className="btn btn-secondary" href="/api/letters/outgoing-excel">↓ Export Excel</a>}{direction==="OUTGOING"&&user.role==="ROOT_ADMIN"&&<button className="btn btn-secondary" onClick={()=>{setImportOpen(true);setImportResult(null);setImportFile(null)}}>↑ Import Excel Lama</button>}{isRoot&&<button className="btn btn-secondary" aria-pressed={trash}
+    <div className="page-head"><div><h2>{secretariatWorkspace?"Sekretariat":letterDirectionLabel(direction)}</h2><p>{pageDescription}</p></div><div style={{display:"flex",gap:8,flexWrap:"wrap",justifyContent:"flex-end"}}>{!secretariatWorkspace&&direction!=="INCOMING"&&["ROOT_ADMIN","STAFF","MANAGER","DIRECTOR_OPS","PRESIDENT_DIRECTOR"].includes(user.role)&&<a className="btn btn-secondary" href="/api/letters/outgoing-excel">↓ Export Excel</a>}{!secretariatWorkspace&&direction==="OUTGOING"&&isRoot&&<button className="btn btn-secondary" onClick={()=>{setImportOpen(true);setImportResult(null);setImportFile(null)}}>↑ Import Excel Lama</button>}{!secretariatWorkspace&&isRoot&&<button className="btn btn-secondary" aria-pressed={trash}
       onClick={()=>{setTrash(!trash);resetFilters(!trash);}}>{trash?"Kembali ke Daftar Surat":"Sampah"}</button>}
-      {!trash&&canAskStaff&&<button className="btn btn-secondary" onClick={()=>{setError("");setDraftRequestOpen(true);}}>+ Minta Staff Siapkan Nota Dinas</button>}
-      {!trash&&canCreate&&<button className="btn btn-primary" onClick={openCreate}>+ {createLabel}</button>}</div></div>
+      {!secretariatWorkspace&&!trash&&canAskStaff&&<button className="btn btn-secondary" onClick={()=>{setError("");setDraftRequestOpen(true);}}>+ Minta Staff Siapkan Nota Dinas</button>}
+      {!trash&&canCreate&&(!secretariatWorkspace||direction==="INCOMING")&&<button className="btn btn-primary" onClick={openCreate}>+ {createLabel}</button>}</div></div>
 
-    {direction==="OUTGOING"&&<div className="notice" style={{marginBottom:13}}>
+    {secretariatWorkspace&&<nav className="toolbar letter-filter-bar" aria-label="Bagian Sekretariat">
+      {SECRETARIAT_SECTIONS.map(section=><a key={section.slug} href={SECRETARIAT_PATH+"?bagian="+section.slug}
+        aria-current={direction===section.direction?"page":undefined}
+        className={"btn "+(direction===section.direction?"btn-primary":"btn-secondary")}>{section.label}</a>)}
+    </nav>}
+    {!secretariatWorkspace&&direction==="OUTGOING"&&<div className="notice" style={{marginBottom:13}}>
       {hasSecretariat?"Surat dengan alur Sekretariat masuk antrian penerbitan setelah ACC. Cek administrasi sebelum ACC mengikuti jenis surat."
         :"Pilih Manager reviewer saat membuat draf. Setelah ACC Dirut, penyusun dapat menerbitkan surat dari detail."}
     </div>}
-    {direction==="INTERNAL"&&<div className="notice" style={{marginBottom:13}}><b>Nota Dinas dapat dibuat oleh seluruh role SIAP.</b><br/>
+    {!secretariatWorkspace&&direction==="INTERNAL"&&<div className="notice" style={{marginBottom:13}}><b>Nota Dinas dapat dibuat oleh seluruh role SIAP.</b><br/>
       Pilih tujuan, isi nota, lalu buat atau unggah PDF. Tanda tangani sebelum mengajukan. Gunakan tombol Tanggapan untuk mengikuti pembahasan.</div>}
 
     {message&&<div className="success" style={{marginBottom:12}}>{message}</div>}{error&&<div className="error" style={{marginBottom:12}}>{error}</div>}
@@ -796,14 +804,15 @@ export default function LettersClient({direction,user}:Props){
       </select>
       <select className="select filter-select filter-year" value={year} onChange={e=>setYear(e.target.value)}><option value="">Semua tahun</option>{yearOptions.map(y=><option key={y} value={y}>{y}</option>)}</select>
       <button className="btn btn-primary" onClick={() => load()}>Terapkan</button>
-      {!trash&&direction!=="INTERNAL"&&canHandleSecretariat(user.role)&&
+      {!secretariatWorkspace&&!trash&&direction!=="INTERNAL"&&handlesSecretariatQueue&&
         <button type="button" className={"btn "+(queue?"btn-primary":"btn-secondary")} aria-pressed={queue}
           onClick={()=>{setQueue(!queue);void load({queue:!queue});}}>
           {queue?"Tampilkan Semua Surat":"Antrian Sekretariat"}
         </button>}
-      {(q||status||docType||year||queue)&&<button className="btn btn-secondary" onClick={()=>resetFilters()}>Reset</button>}
+      {(q||status||docType||year||queueOnly)&&<button className="btn btn-secondary" onClick={()=>resetFilters()}>Reset</button>}
     </div>
-    {queue&&<p className="hint" role="status">Antrean Sekretariat menampilkan surat yang saat ini berada di Sekretariat.</p>}
+    {queue&&<p className="hint" role="status">{direction==="INTERNAL"?"Menampilkan Nota Dinas yang ditugaskan kepada Anda untuk bantuan tanda tangan."
+      :"Menampilkan surat yang sedang ditangani Sekretariat."}</p>}
     {trash&&<p className="hint">Pulihkan surat untuk melanjutkan alurnya atau pilih Hapus Permanen.</p>}
     {trash&&pendingCleanup>0&&<div className="notice attachment-actions">
       <span>Masih ada lampiran dari surat yang dihapus yang perlu dibersihkan.</span>
@@ -1058,7 +1067,7 @@ export default function LettersClient({direction,user}:Props){
           {detail.draftDocument&&<OutgoingDocumentPanel key={`outgoing-${detail.letter.id}`} id={detail.letter.id}
             data={detail.draftDocument} signerAccounts={routingUsers} refresh={()=>refreshDetail(detail.letter.id)}/>}
           {detail.notaDocument&&<NotaDocumentPanel key={`nota-${detail.letter.id}`} id={detail.letter.id}
-            data={detail.notaDocument} assistants={routingUsers.filter(account=>account.role==="SECRETARIAT")} signerAccounts={routingUsers}
+            data={detail.notaDocument} assistants={routingUsers.filter(hasSecretariatRole)} signerAccounts={routingUsers}
             refresh={()=>refreshDetail(detail.letter.id)}/>}
           {detail.v11?.payment_documents && <PaymentDocumentsPanel key={`payment-${detail.letter.id}`} id={detail.letter.id}
             data={detail.v11.payment_documents} attachments={detail.attachments} onSaved={()=>refreshDetail(detail.letter.id)}/>}
@@ -1117,7 +1126,7 @@ export default function LettersClient({direction,user}:Props){
               <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:10}}>
                 {!detail.notaDocument&&(!detail.letter.uses_secretariat||direction!=="OUTGOING"||["DRAFT","RETURNED_STAFF"].includes(detail.letter.status))
                   &&(detail.letter.created_by===user.id||user.role==="ROOT_ADMIN"||
-                  (detail.letter.status==="SECRETARIAT_INTAKE"&&canHandleSecretariat(user.role)))&&
+                  (detail.letter.status==="SECRETARIAT_INTAKE"&&canHandleSecretariat(user)))&&
                   <label className="btn btn-secondary">{detail.originalId?"Ganti Dokumen Utama":"+ Dokumen Utama"}<input hidden type="file" aria-label="Unggah dokumen utama" accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg" onChange={async e=>{
                     const input=e.currentTarget;
                     const file=input.files?.[0];
@@ -1138,7 +1147,7 @@ export default function LettersClient({direction,user}:Props){
         <div>
           <div className="disposition-history-heading">
             <h3 style={{fontSize:13}}>Riwayat Proses & Lampiran</h3>
-            {direction==="OUTGOING"&&canHandleSecretariat(user.role)&&
+            {direction==="OUTGOING"&&canHandleSecretariat(user)&&
               <a className="btn btn-secondary" href={"/api/letters/"+encodeURIComponent(detail.letter.id)+"/export"} download>
                 Unduh Semua Riwayat (.xlsx)
               </a>}

@@ -13,9 +13,22 @@ export function reviewRole(status: string): ReviewRole | undefined {
   return REVIEW_ROLES.find(role => REVIEW_STATUS[role] === status);
 }
 
-export function canHandleSecretariat(role: Role) {
-  return role === "SECRETARIAT" || role === "ROOT_ADMIN";
+type SecretariatAccount = { role: Role; secretariat_access?: boolean | number };
+
+export function hasSecretariatRole(account: SecretariatAccount) {
+  return account.role === "SECRETARIAT" || Number(account.secretariat_access) === 1;
 }
+
+export function canHandleSecretariat(account: SecretariatAccount) {
+  return account.role === "ROOT_ADMIN" || hasSecretariatRole(account);
+}
+
+export const SECRETARIAT_PATH = "/letters/secretariat";
+export const SECRETARIAT_SECTIONS = [
+  { slug: "masuk", direction: "INCOMING", label: "Surat Masuk" },
+  { slug: "keluar", direction: "OUTGOING", label: "Surat Keluar" },
+  { slug: "nota-dinas", direction: "INTERNAL", label: "Bantuan Nota Dinas" },
+] as const;
 
 export const RESULT_REQUIREMENTS = {
   SUMMARY: "Ringkasan hasil",
