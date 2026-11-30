@@ -5,7 +5,7 @@ import {
   TextRun, TextWrappingType, VerticalPositionRelativeFrom, WidthType, type ITableBordersOptions,
 } from "docx";
 import {
-  ARU_BODY_WIDTH, ARU_FONT_SIZE, ARU_FOOTER, ARU_LETTERHEAD, ARU_LINE_HEIGHT, ARU_PAGE,
+  ARU_BODY_WIDTH, ARU_FONT_SIZE, ARU_FOOTER, ARU_LETTERHEAD, ARU_LINE_HEIGHT, ARU_PAGE, ARU_SIGNATURE_SPACE,
   correspondenceColumnWidths, correspondenceContent, correspondenceLogoPath, type CorrespondenceDocumentInput,
 } from "@/lib/correspondence-document";
 import { SIGNATURE_POSITIONS, type SignatureLine } from "@/lib/correspondence-layout";
@@ -90,7 +90,7 @@ function signaturesTable(rows: SignatureLine[][]) {
       return new TableCell({
         width: wordWidth(width),
         children: person
-          ? [paragraph(person.name, { bold: true, before: 44 }), ...(person.title ? [paragraph(person.title)] : [])]
+          ? [paragraph(person.name, { bold: true, before: ARU_SIGNATURE_SPACE }), ...(person.title ? [paragraph(person.title)] : [])]
           : [paragraph("")],
       });
     }),

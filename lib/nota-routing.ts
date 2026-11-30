@@ -12,8 +12,8 @@ export const notaPartyLabel = (account: Pick<NotaParty, "name" | "unit_name">) =
   [account.name, account.unit_name].filter(Boolean).join(" — ");
 
 export async function activeNotaAccount(conn: Queryable, id: string) {
-  const [[account]] = await conn.query<(RowDataPacket & NotaParty)[]>(
-    "SELECT id,name,role,unit_name FROM siap_users WHERE id=? AND is_active=1", [id],
+  const [[account]] = await conn.query<(RowDataPacket & NotaParty & Pick<SessionUser, "alias">)[]>(
+    "SELECT id,name,alias,role,unit_name FROM siap_users WHERE id=? AND is_active=1", [id],
   );
   return account ?? null;
 }

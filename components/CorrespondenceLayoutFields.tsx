@@ -1,14 +1,15 @@
 "use client";
 
-import { DRAFT_LIMITS, MAX_DOCUMENT_SIGNERS, SIGNATURE_POSITIONS,
-  type CorrespondenceLayout, type DocumentBlock, type SignatureLine } from "@/lib/correspondence-layout";
+import { DRAFT_LIMITS, MAX_DOCUMENT_SIGNERS, SIGNATURE_POSITIONS, senderTitle, signatureAccountName,
+  type CorrespondenceLayout, type DocumentBlock, type SignatureAccount, type SignatureLine } from "@/lib/correspondence-layout";
 
 const positionLabels: Record<SignatureLine["position"], string> = { LEFT: "Kiri", CENTER: "Tengah", RIGHT: "Kanan" };
 
-export default function CorrespondenceLayoutFields({ layout, onChange, outgoing, disabled = false }: {
+export default function CorrespondenceLayoutFields({ layout, onChange, outgoing, signerAccounts, disabled = false }: {
   layout: CorrespondenceLayout;
   onChange: (layout: CorrespondenceLayout) => void;
   outgoing: boolean;
+  signerAccounts: SignatureAccount[];
   disabled?: boolean;
 }) {
   function changeBlock(index: number, block: DocumentBlock) {
@@ -25,7 +26,7 @@ export default function CorrespondenceLayoutFields({ layout, onChange, outgoing,
   function changeSigner(index: number, patch: Partial<SignatureLine>) {
     onChange({ ...layout, signers: layout.signers.map((person, i) => i === index ? { ...person, ...patch } : person) });
   }
-  const requiredSigners = outgoing && !layout.signers.length ? [{ name: "", title: "", position: "LEFT" } as const] : layout.signers;
+  const requiredSigners: SignatureLine[] = outgoing && !layout.signers.length ? [{ name: "", title: "", position: "LEFT" }] : layout.signers;
   const updateSigner = (index: number, patch: Partial<SignatureLine>) => layout.signers.length ? changeSigner(index, patch)
     : onChange({ ...layout, signers: [{ ...requiredSigners[0], ...patch }] });
 
@@ -95,23 +96,41 @@ export default function CorrespondenceLayoutFields({ layout, onChange, outgoing,
     </label>}
     <fieldset className="form-grid workflow-form draft-layout field full">
       <legend>Blok tanda tangan</legend>
-      {!outgoing && requiredSigners.length === 0 && <small className="hint field full">Secara bawaan PDF menyediakan ruang tanda tangan untuk pengirim Nota Dinas.</small>}
-      {requiredSigners.map((person, index) => <fieldset key={index} className="form-grid draft-layout field full">
-        <legend>Penandatangan {index + 1}</legend>
-        <label className="field"><span>Nama</span>
-          <input className="input" value={person.name} maxLength={150} onChange={e => updateSigner(index, { name: e.target.value })} required/>
-        </label>
-        <label className="field"><span>Jabatan</span>
-          <input className="input" value={person.title} maxLength={150} onChange={e => updateSigner(index, { title: e.target.value })}/>
-        </label>
-        <label className="field"><span>Posisi</span>
-          <select className="select" value={person.position} required onChange={e => updateSigner(index, {
-            position: e.target.value as SignatureLine["position"],
-          })}>{SIGNATURE_POSITIONS.map(position => <option key={position} value={position}>{positionLabels[position]}</option>)}</select>
+      {!outgoing && requiredSigners.length === 0 && <small className="hint field full">Tanda tangan bawaan memakai alias pengirim Nota Dinas.</small>}
+      {requiredSigners.map((person, index) => {
+        const account = signerAccounts.find(entry => entry.id === person.user_id);
+        return <fieldset key={index} className="form-grid draft-layout field full">
+          <legend>Penandatangan {index + 1}</legend>
+          {signerAccounts.length > 0 && <label className="field full"><span>Akun penandatangan</span>
+            <select className="select" value={person.user_id ?? ""} onChange={e => {
+              const selected = signerAccounts.find(entry => entry.id === e.target.value);
+              updateSigner(index, selected
+                ? { user_id: selected.id, name: signatureAccountName(selected), title: senderTitle(selected).slice(0, 150) }
+                : { user_id: undefined });
+            }}>
+              <option value="">Isi nama sendiri</option>
+              {person.user_id && !account && <option value={person.user_id}>{person.name} · Akun tidak aktif</option>}
+              {signerAccounts.map(entry => <option key={entry.id} value={entry.id}>
+                {[signatureAccountName(entry), entry.alias && entry.alias !== entry.name ? entry.name : null, senderTitle(entry)].filter(Boolean).join(" · ")}
+              </option>)}
+            </select>
+          </label>}
+          <label className="field"><span>Nama pada tanda tangan</span>
+            <input className="input" value={account ? signatureAccountName(account) : person.name} maxLength={150} readOnly={Boolean(account)}
+              onChange={e => updateSigner(index, { name: e.target.value })} required={!account}/>
+          </label>
+          <label className="field"><span>Jabatan</span>
+            <input className="input" value={person.title} maxLength={150} onChange={e => updateSigner(index, { title: e.target.value })}/>
+          </label>
+          <label className="field"><span>Posisi</span>
+            <select className="select" value={person.position} required onChange={e => updateSigner(index, {
+              position: e.target.value as SignatureLine["position"],
+            })}>{SIGNATURE_POSITIONS.map(position => <option key={position} value={position}>{positionLabels[position]}</option>)}</select>
         </label>
         {(!outgoing || requiredSigners.length > 1) && <div><button type="button" className="btn btn-secondary"
           onClick={() => onChange({ ...layout, signers: layout.signers.filter((_, i) => i !== index) })}>Hapus penandatangan</button></div>}
-      </fieldset>)}
+      </fieldset>;
+      })}
       {requiredSigners.length > 0 && <small className="hint field full">Pilih posisi yang sama untuk menempatkan penandatangan berikutnya di baris bawah.</small>}
       <div className="field full"><button type="button" className="btn btn-secondary" disabled={requiredSigners.length === MAX_DOCUMENT_SIGNERS}
         onClick={() => onChange({ ...layout, signers: [...requiredSigners, {

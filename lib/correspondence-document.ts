@@ -10,6 +10,7 @@ export const ARU_FOOTER = [
 ];
 export const ARU_FONT_SIZE = 11;
 export const ARU_LINE_HEIGHT = 14;
+export const ARU_SIGNATURE_SPACE = 44 + ARU_LINE_HEIGHT;
 
 export type CorrespondenceDocumentInput = {
   direction: "INTERNAL" | "OUTGOING";
@@ -21,6 +22,7 @@ export type CorrespondenceDocumentInput = {
   confidentiality: string;
   author: string;
   authorTitle: string;
+  authorSignatureName?: string;
   reference?: string | null;
   layout: CorrespondenceLayout;
 };
@@ -86,6 +88,6 @@ export function correspondenceContent(input: CorrespondenceDocumentInput) {
     address: internal ? null : [recipient, layout.address].filter(Boolean).join("\n"),
     closing: internal ? null : layout.closing,
     signatures: signatureRows(layout.signers.length ? layout.signers
-      : [{ name: input.author, title: input.authorTitle, position: "LEFT" }]),
+      : [{ name: input.authorSignatureName || input.author, title: input.authorTitle, position: "LEFT" }]),
   };
 }

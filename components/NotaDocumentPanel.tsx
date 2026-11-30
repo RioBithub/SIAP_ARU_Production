@@ -5,9 +5,9 @@ import AttachmentActions from "@/components/AttachmentActions";
 import V11SigningPanel from "@/components/V11SigningPanel";
 import type { notaDocument } from "@/lib/nota-document";
 import CorrespondenceLayoutFields from "@/components/CorrespondenceLayoutFields";
-import { emptyCorrespondenceLayout, type CorrespondenceLayout, type DraftSignatureSlot } from "@/lib/correspondence-layout";
+import { emptyCorrespondenceLayout, type CorrespondenceLayout, type DraftSignatureSlot, type SignatureAccount } from "@/lib/correspondence-layout";
 
-export default function NotaDocumentPanel({ id, data, assistants, refresh }: {
+export default function NotaDocumentPanel({ id, data, assistants, signerAccounts, refresh }: {
   id: string;
   data: NonNullable<Awaited<ReturnType<typeof notaDocument>>> & {
     editable: boolean; sandbox: boolean; uploadable: boolean; requiresProof: boolean;
@@ -16,6 +16,7 @@ export default function NotaDocumentPanel({ id, data, assistants, refresh }: {
     wordSourceId: string | null;
   };
   assistants: Array<{ id: string; name: string }>;
+  signerAccounts: SignatureAccount[];
   refresh: () => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
@@ -113,7 +114,7 @@ export default function NotaDocumentPanel({ id, data, assistants, refresh }: {
           void save({ action: "GENERATE", document_layout: layout });
         }}>
           <p className="hint field full">PDF memakai isi, perihal, penerima, tanggal, dan nomor dari Nota Dinas tersimpan.</p>
-          <CorrespondenceLayoutFields layout={layout} onChange={setLayout} outgoing={false} disabled={busy}/>
+          <CorrespondenceLayoutFields layout={layout} onChange={setLayout} outgoing={false} signerAccounts={signerAccounts} disabled={busy}/>
           <div className="field full"><button className="btn btn-primary" disabled={busy}>Simpan PDF</button></div>
         </form>}
       </>}
