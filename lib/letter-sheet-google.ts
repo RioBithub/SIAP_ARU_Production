@@ -103,7 +103,7 @@ export async function syncLetterSheetRows(book: string, rows: LetterSheetRow[], 
   if (used.length !== existingTitles.length) throw new Error("Data tab persuratan Google Sheets tidak lengkap.");
 
   const requests: object[] = [];
-  const updates: { dataFilter: Lookup; values: CellValue[][] }[] = [];
+  const updates: { dataFilter: Lookup; majorDimension: "ROWS"; values: CellValue[][] }[] = [];
   const wrongTab: Metadata[] = [];
   for (const title of targets) {
     const group = rows.filter(row => target(row.documentType).title === title);
@@ -154,7 +154,7 @@ export async function syncLetterSheetRows(book: string, rows: LetterSheetRow[], 
       // The Sheets API can omit the sheet ID on a row location when the ID is zero.
       const current = matches.find(found => (found.location.dimensionRange?.sheetId ?? 0) === sheetId);
       wrongTab.push(...matches.filter(found => found.metadataId !== current?.metadataId));
-      if (current) updates.push({ dataFilter: lookup({ metadataId: current.metadataId }), values: [[null, ...values]] });
+      if (current) updates.push({ dataFilter: lookup({ metadataId: current.metadataId }), majorDimension: "ROWS", values: [[null, ...values]] });
       else if (!existingRows.slice(1).some(previous => matchesExisting(row, previous, values[0]))) newRows.push({ id: row.id, values });
     }
     if (!newRows.length) continue;
