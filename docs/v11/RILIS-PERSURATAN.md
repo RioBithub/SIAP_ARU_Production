@@ -136,9 +136,11 @@ Root Admin memilih rekening di **Rekening Koran** lalu klik **Kunci untuk Financ
 
 ### Rincian Rekening Koran dan profil pengguna
 
-Di **Perbankan → Rincian Rekening Koran**, pilih rekening BRI atau Mandiri lalu impor Laporan Buku Bank (.xls/.xlsx). Excel harus memuat bank, nomor rekening, saldo awal, transaksi, dan baris total bertanggal. Unggahan berulang melewati baris yang sudah tersimpan. Riwayat impor menyediakan file sumber. Finance mengikuti kunci rekening yang ditetapkan Root Admin.
+Di **Perbankan → Rincian Rekening Koran**, mutasi langsung tampil. Sistem memprioritaskan rekening dan bulan terbaru dengan mutasi yang punya kandidat rincian. Jika belum ada kandidat, halaman membuka bulan terakhir yang memiliki mutasi. Ganti rekening atau terapkan tanggal untuk memeriksa periode lain.
 
-Rincian menampilkan angka buku bank dan tautan ke transaksi rekening koran yang punya satu pasangan berdasarkan tanggal, arah mutasi, dan nominal. Rincian mengikuti koreksi atau pembatalan transaksi ketika laporan dimuat ulang. Periksa baris berstatus **Belum cocok** atau **Perlu diperiksa**. Pilih periode untuk mengunduh hasil ke Excel.
+Mutasi yang punya pasangan menampilkan keterangan Buku Bank dan nomor bukti. Gunakan **Belum ada rincian** untuk mencari transaksi yang belum mendapat pasangan. Jika tanggal, arah mutasi, dan nominal menghasilkan beberapa kandidat, sistem memeriksa nomor referensi dan keterangan. Kandidat yang masih meragukan berstatus **Perlu diperiksa**. Rincian Buku Bank yang belum tertaut dapat dibuka di bawah mutasi dan di lembar tersendiri pada unduhan Excel.
+
+Untuk BRI dan Mandiri, buka **Impor rincian dari Excel** untuk mengunggah Laporan Buku Bank (.xls/.xlsx). File harus memuat bank, nomor rekening, saldo awal, transaksi, dan baris total bertanggal. Unggahan berulang melewati baris yang sudah tersimpan. Riwayat impor menyediakan file sumber. Finance mengikuti kunci rekening yang ditetapkan Root Admin.
 
 Di **User & Role → Edit Profil**, Root Admin dapat mengubah Unit dan Alias. Alias tampil di bawah nama akun dan bisa dicari saat ganti akun. Pengguna juga dapat mengubah aliasnya melalui **Profil Saya**. Perubahan tercatat sebagai `USER_PROFILE_UPDATE` di Audit Log.
 

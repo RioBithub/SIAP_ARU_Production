@@ -1,4 +1,4 @@
-import type { RowDataPacket } from "mysql2";
+import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 import { db } from "@/lib/db";
 
 export type BankStatementAccount = {
@@ -17,7 +17,7 @@ export type BankStatementAccount = {
   finance_locked:number;
 };
 
-export type BankStatementRow = {
+export type BankStatementTransaction = {
   id:string;
   transaction_at:string;
   description:string;
@@ -28,20 +28,61 @@ export type BankStatementRow = {
   notes:string|null;
   creator_name:string;
   imported:boolean;
-  balance:number;
 };
+
+export type BankStatementRow = BankStatementTransaction & { balance:number };
+
+type StatementQueryOptions = { connection?: Pick<PoolConnection, "query">; maxRows?: number };
+
+export async function getBankStatementTransactions(accountId:string,from:string,to:string,
+  { connection = db, maxRows }: StatementQueryOptions = {}): Promise<BankStatementTransaction[]> {
+  const [txRows]=await connection.query<RowDataPacket[]>(
+    `SELECT t.id,
+            DATE_FORMAT(t.transaction_at,'%Y-%m-%d %H:%i:%s') transaction_at_text,
+            t.description,t.teller_id,t.reference_no,t.debit_amount,t.credit_amount,t.notes,t.created_at,t.import_batch_id,
+            u.name creator_name
+     FROM siap_bank_transactions t
+     JOIN siap_users u ON u.id=t.created_by
+     WHERE t.bank_account_id=? AND t.status='ACTIVE'
+       AND t.transaction_at>=CONCAT(?, ' 00:00:00')
+       AND t.transaction_at<DATE_ADD(CONCAT(?, ' 00:00:00'),INTERVAL 1 DAY)
+     ORDER BY t.transaction_at ASC,t.created_at ASC,t.import_batch_id ASC,t.source_row_no ASC,t.id ASC
+     ${maxRows === undefined ? "" : "LIMIT ?"}`,
+    maxRows === undefined ? [accountId,from,to] : [accountId,from,to,maxRows+1]
+  );
+  if (maxRows !== undefined && txRows.length > maxRows) {
+    throw new Error("Terlalu banyak mutasi. Pilih rentang tanggal yang lebih pendek.");
+  }
+  return txRows.map(r => {
+    const rawNote=r.notes?String(r.notes):"";
+    const visibleNote=/^Import (?:BRI|MANDIRI) PDF:/i.test(rawNote)?null:(rawNote||null);
+    return {
+      id:String(r.id),
+      transaction_at:String(r.transaction_at_text),
+      description:String(r.description),
+      teller_id:r.teller_id?String(r.teller_id):null,
+      reference_no:r.reference_no?String(r.reference_no):null,
+      debit_amount:Number(r.debit_amount||0),
+      credit_amount:Number(r.credit_amount||0),
+      notes:visibleNote,
+      creator_name:String(r.creator_name||""),
+      imported:Boolean(r.import_batch_id),
+    };
+  });
+}
 
 function assertDate(v:string,label:string){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new Error(`${label} tidak valid.`);
   return v;
 }
 
-export async function getBankStatement(accountId:string,fromRaw:string,toRaw:string){
+export async function getBankStatement(accountId:string,fromRaw:string,toRaw:string,
+  { connection = db, maxRows }: StatementQueryOptions = {}){
   const from=assertDate(String(fromRaw||""),"Tanggal awal");
   const to=assertDate(String(toRaw||""),"Tanggal akhir");
   if(from>to) throw new Error("Tanggal awal tidak boleh melewati tanggal akhir.");
 
-  const [accounts]=await db.query<RowDataPacket[]>(
+  const [accounts]=await connection.query<RowDataPacket[]>(
     `SELECT *,DATE_FORMAT(opening_balance_date,'%Y-%m-%d') opening_balance_date_text
      FROM siap_bank_accounts WHERE id=? AND is_active=1 LIMIT 1`,[accountId]
   );
@@ -53,7 +94,7 @@ export async function getBankStatement(accountId:string,fromRaw:string,toRaw:str
   let anchorBalance=Number(rawAccount.opening_balance||0);
   let balanceSource:{type:"MANUAL"|"BRI_IMPORT"|"MANDIRI_IMPORT";import_id?:string;period_from?:string;period_to?:string;statement_date?:string;official_closing_balance?:number}|null={type:"MANUAL"};
 
-  const [anchorRows]=await db.query<RowDataPacket[]>(
+  const [anchorRows]=await connection.query<RowDataPacket[]>(
     `SELECT id,source_bank,DATE_FORMAT(statement_date,'%Y-%m-%d') statement_date_text,
             DATE_FORMAT(period_from,'%Y-%m-%d') period_from_text,DATE_FORMAT(period_to,'%Y-%m-%d') period_to_text,
             COALESCE(manual_opening_balance,statement_opening_balance) effective_opening,
@@ -75,7 +116,7 @@ export async function getBankStatement(accountId:string,fromRaw:string,toRaw:str
     throw new Error(`Periode belum memiliki sumber saldo awal. Tanggal saldo manual saat ini ${manualOpeningDate}.`);
   }
 
-  const [beforeRows]=await db.query<RowDataPacket[]>(
+  const [beforeRows]=await connection.query<RowDataPacket[]>(
     `SELECT COALESCE(SUM(credit_amount-debit_amount),0) net
      FROM siap_bank_transactions
      WHERE bank_account_id=? AND status='ACTIVE'
@@ -85,44 +126,18 @@ export async function getBankStatement(accountId:string,fromRaw:string,toRaw:str
   );
   const openingBalance=Math.round((anchorBalance+Number(beforeRows[0]?.net||0))*100)/100;
 
-  const [txRows]=await db.query<RowDataPacket[]>(
-    `SELECT t.id,
-            DATE_FORMAT(t.transaction_at,'%Y-%m-%d %H:%i:%s') transaction_at_text,
-            t.description,t.teller_id,t.reference_no,t.debit_amount,t.credit_amount,t.notes,t.created_at,t.import_batch_id,
-            u.name creator_name
-     FROM siap_bank_transactions t
-     JOIN siap_users u ON u.id=t.created_by
-     WHERE t.bank_account_id=? AND t.status='ACTIVE'
-       AND t.transaction_at>=CONCAT(?, ' 00:00:00')
-       AND t.transaction_at<DATE_ADD(CONCAT(?, ' 00:00:00'),INTERVAL 1 DAY)
-     ORDER BY t.transaction_at ASC,t.created_at ASC,t.import_batch_id ASC,t.source_row_no ASC,t.id ASC`,
-    [accountId,from,to]
-  );
+  const txRows=await getBankStatementTransactions(accountId,from,to,{connection,maxRows});
 
   let running=Math.round(openingBalance*100);
   let totalDebit=0;
   let totalCredit=0;
-  const rows:BankStatementRow[]=txRows.map((r:any)=>{
-    const debit=Number(r.debit_amount||0);
-    const credit=Number(r.credit_amount||0);
-    totalDebit+=Math.round(debit*100);
-    totalCredit+=Math.round(credit*100);
-    running+=Math.round(credit*100)-Math.round(debit*100);
-    const rawNote=r.notes?String(r.notes):"";
-    const visibleNote=/^Import (?:BRI|MANDIRI) PDF:/i.test(rawNote)?null:(rawNote||null);
-    return {
-      id:String(r.id),
-      transaction_at:String(r.transaction_at_text),
-      description:String(r.description),
-      teller_id:r.teller_id?String(r.teller_id):null,
-      reference_no:r.reference_no?String(r.reference_no):null,
-      debit_amount:debit,
-      credit_amount:credit,
-      notes:visibleNote,
-      creator_name:String(r.creator_name||""),
-      imported:Boolean(r.import_batch_id),
-      balance:running/100
-    };
+  const rows:BankStatementRow[]=txRows.map(row=>{
+    const debit=Math.round(row.debit_amount*100);
+    const credit=Math.round(row.credit_amount*100);
+    totalDebit+=debit;
+    totalCredit+=credit;
+    running+=credit-debit;
+    return { ...row, balance:running/100 };
   });
 
   const account:BankStatementAccount={

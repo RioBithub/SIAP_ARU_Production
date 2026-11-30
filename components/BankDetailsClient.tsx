@@ -1,22 +1,30 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
+import { bankDetailStatusLabels } from "@/lib/bank-detail-status";
+import type { BankDetailAccountOption, BankDetailReport } from "@/lib/bank-details";
 import { bankImportKind } from "@/lib/bank-import-kind";
 import { canEditFinance } from "@/lib/permissions";
 import type { SessionUser } from "@/lib/types";
+import styles from "./BankDetailsClient.module.css";
 
 const endpoint = "/api/finance/bank-statement/details";
+const statementPath = "/finance/bank-statement";
 const money = new Intl.NumberFormat("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const states = { LINKED: "Cocok", AMBIGUOUS: "Perlu diperiksa", UNMATCHED: "Belum cocok" };
-type Account = { id: string; bank_name: string; account_number: string; account_name: string; currency: string; finance_locked: number };
-type Detail = {
-  id: string; entry_date: string; description: string; proof_no: string | null;
-  debit_amount: number; credit_amount: number; balance: number; original_name: string;
-  status: keyof typeof states;
-  transaction: { id: string; description: string; source: string } | null;
+const filterLabels = { ALL: "Semua mutasi", ...bankDetailStatusLabels };
+const filters = ["ALL", "LINKED", "MISSING", "AMBIGUOUS"] as const;
+
+type Filter = typeof filters[number];
+type Period = BankDetailReport["period"];
+type Props = {
+  user: SessionUser;
+  accounts: BankDetailAccountOption[];
+  initialAccountId: string;
+  initialPeriod: Period;
+  initialReport: BankDetailReport | null;
+  initialError: string;
+  initialSuggested: boolean;
 };
-type DetailImport = { id: string; original_name: string; document_id: string | null; inserted_count: number; duplicate_count: number; period_from: string; period_to: string };
-type Report = { account: Account; rows: Detail[]; imports: DetailImport[] };
 
 async function responseData<T>(response: Response): Promise<T> {
   const json = await response.json().catch(() => null);
@@ -25,51 +33,58 @@ async function responseData<T>(response: Response): Promise<T> {
 }
 
 const dateLabel = (value: string) => value.split("-").reverse().join("/");
-const query = (id: string, from: string, to: string) => new URLSearchParams({ account_id: id, from, to }).toString();
+const query = (id: string, period: Period) => new URLSearchParams({ account_id: id, ...period }).toString();
 
-export default function BankDetailsClient({ user }: { user: SessionUser }) {
-  const [accounts, setAccounts] = useState<Account[]>([]);
-  const [accountId, setAccountId] = useState("");
-  const [today] = useState(() => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Jakarta" }).format(new Date()));
-  const [from, setFrom] = useState(today.slice(0, 8) + "01");
-  const [to, setTo] = useState(today);
-  const [report, setReport] = useState<Report | null>(null);
-  const [shownQuery, setShownQuery] = useState("");
-  const [busy, setBusy] = useState(false);
+export default function BankDetailsClient({
+  user, accounts, initialAccountId, initialPeriod, initialReport, initialError, initialSuggested,
+}: Props) {
+  const [accountId, setAccountId] = useState(initialAccountId);
+  const [period, setPeriod] = useState(initialPeriod);
+  const [useSuggested, setUseSuggested] = useState(initialSuggested);
+  const [report, setReport] = useState(initialReport);
+  const [filter, setFilter] = useState<Filter>("ALL");
+  const [busy, setBusy] = useState<"report" | "upload" | null>(null);
   const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
-  const account = accounts.find(item => item.id === accountId);
-  const locked = Number(report?.account.id === accountId ? report.account.finance_locked : account?.finance_locked) === 1;
-  const canUpload = canEditFinance(user.role) && (user.role === "ROOT_ADMIN" || !locked);
+  const [error, setError] = useState(initialError);
+  const account = accounts.find(row => row.id === accountId);
+  const current = report?.account.id === accountId ? report.account : account;
+  const locked = Number(current?.finance_locked) === 1;
+  const canUpload = current && bankImportKind(current.bank_name) && canEditFinance(user.role) && (user.role === "ROOT_ADMIN" || !locked);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    fetch("/api/finance/bank-accounts", { cache: "no-store", signal: controller.signal })
-      .then(responseData<Account[]>).then(rows => setAccounts(rows.filter(row => bankImportKind(row.bank_name))))
-      .catch(error => { if (!controller.signal.aborted) setError(error.message); });
-    return () => controller.abort();
-  }, []);
-
-  async function load(id: string, start: string, end: string) {
-    const filter = query(id, start, end);
-    const next = await responseData<Report>(await fetch(endpoint + "?" + filter, { cache: "no-store" }));
+  async function load(id: string, nextPeriod: Period) {
+    const search = query(id, nextPeriod);
+    const next = await responseData<BankDetailReport>(await fetch(endpoint + "?" + search, { cache: "no-store" }));
     setReport(next);
-    setShownQuery(filter);
-    setAccounts(rows => rows.map(row => row.id === id ? { ...row, ...next.account } : row));
+    setFilter("ALL");
+    window.history.replaceState(null, "", "?" + search);
   }
 
-  async function apply(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setBusy(true);
+  async function apply(id: string, nextPeriod: Period) {
+    setBusy("report");
     setMessage("");
     setError("");
     try {
-      await load(accountId, from, to);
-    } catch (error) {
-      setError(error instanceof Error ? error.message : "Laporan gagal dimuat.");
+      await load(id, nextPeriod);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Laporan gagal dimuat.");
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
+  }
+
+  function selectAccount(id: string) {
+    const next = accounts.find(row => row.id === id);
+    if (!next) return;
+    const nextPeriod = useSuggested ? next.suggested_period : period;
+    setAccountId(id);
+    setPeriod(nextPeriod);
+    setReport(null);
+    void apply(id, nextPeriod);
+  }
+
+  function changeDate(field: keyof Period, value: string) {
+    setPeriod(previous => ({ ...previous, [field]: value }));
+    setUseSuggested(false);
   }
 
   async function upload(event: FormEvent<HTMLFormElement>) {
@@ -77,7 +92,7 @@ export default function BankDetailsClient({ user }: { user: SessionUser }) {
     const form = event.currentTarget;
     const body = new FormData(form);
     body.set("account_id", accountId);
-    setBusy(true);
+    setBusy("upload");
     setMessage("");
     setError("");
     try {
@@ -85,90 +100,147 @@ export default function BankDetailsClient({ user }: { user: SessionUser }) {
         await fetch(endpoint, { method: "POST", body }));
       form.reset();
       setMessage(result.inserted
-        ? `${result.inserted} baris ditambahkan. ${result.duplicates} baris yang sudah ada dilewati.`
+        ? `${result.inserted} baris rincian ditambahkan. ${result.duplicates} baris yang sudah ada dilewati.`
         : `Semua ${result.duplicates} baris sudah ada.`);
-      setFrom(result.from);
-      setTo(result.to);
-      await load(accountId, result.from, result.to);
-    } catch (error) {
-      setError(error instanceof Error ? error.message : "Excel gagal diimpor.");
+      const nextPeriod = { from: result.from, to: result.to };
+      setPeriod(nextPeriod);
+      setUseSuggested(false);
+      await load(accountId, nextPeriod);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Excel gagal diimpor.");
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
-  const matched = report?.rows.filter(row => row.status === "LINKED").length ?? 0;
+  const { counts, details, unlinked } = useMemo(() => {
+    const transactions = report?.transactions ?? [];
+    const counts = { ALL: transactions.length, LINKED: 0, MISSING: 0, AMBIGUOUS: 0 };
+    for (const row of transactions) counts[row.status]++;
+    const books = report?.rows ?? [];
+    return {
+      counts,
+      details: new Map(books.map(row => [row.id, row])),
+      unlinked: books.filter(row => row.status !== "LINKED"),
+    };
+  }, [report]);
+  const visible = filter === "ALL" ? report?.transactions : report?.transactions.filter(row => row.status === filter);
+
   return <main className="page">
     <div className="page-head"><div>
       <h2>Rincian Rekening Koran</h2>
-      <p>Impor harian Laporan Buku Bank BRI atau Mandiri dan periksa kecocokannya dengan transaksi rekening koran.</p>
+      <p>Lihat mutasi rekening dan rincian Buku Bank pada transaksi yang sudah cocok.</p>
     </div></div>
-    {message && <div className="success" role="status" style={{ marginBottom: 12 }}>{message}</div>}
-    {error && <div className="error" role="alert" style={{ marginBottom: 12 }}>{error}</div>}
-    <div className="card" style={{ padding: 16, marginBottom: 14 }}>
-      <form className="form-grid" onSubmit={apply}>
-        <label className="field full"><span>Rekening</span>
-          <select className="select" value={accountId} required disabled={busy} onChange={event => {
-            setAccountId(event.target.value);
-            setReport(null);
-            setError("");
-            setMessage("");
-          }}>
-            <option value="">Pilih rekening</option>
+    {message && <div className={`success ${styles.space}`} role="status">{message}</div>}
+    {error && <div className={`error ${styles.space}`} role="alert">{error}</div>}
+
+    {accounts.length > 0 ? <section className={`card ${styles.space}`} aria-label="Filter rekening dan periode">
+      <form className={styles.filters} onSubmit={event => { event.preventDefault(); void apply(accountId, period); }}>
+        <label className="field"><span>Rekening</span>
+          <select className="select" value={accountId} disabled={!!busy} onChange={event => selectAccount(event.target.value)}>
             {accounts.map(row => <option value={row.id} key={row.id}>{row.bank_name} · {row.account_number} · {row.account_name}</option>)}
           </select>
         </label>
-        <label className="field"><span>Dari tanggal</span><input className="input" type="date" value={from} required disabled={busy} onChange={event => setFrom(event.target.value)}/></label>
-        <label className="field"><span>Sampai tanggal</span><input className="input" type="date" value={to} required disabled={busy} onChange={event => setTo(event.target.value)}/></label>
-        <div className="field full modal-actions">
-          {report && <a className="btn btn-secondary" href={endpoint + "?" + shownQuery + "&export=1"}>Unduh Excel</a>}
-          <button className="btn btn-primary" disabled={busy || !account}>Tampilkan</button>
-        </div>
-      </form>
-    </div>
-
-    {account && locked && <p className="notice" style={{ marginBottom: 14 }}>Rekening dikunci untuk Finance.</p>}
-    {account && canUpload && <div className="card" style={{ padding: 16, marginBottom: 14 }}>
-      <form className="form-grid" onSubmit={upload}>
-        <label className="field full"><span>Excel Laporan Buku Bank</span>
-          <input className="input" type="file" name="file" accept=".xls,.xlsx" required disabled={busy}/>
-          <small className="hint">Maksimal 10 MB. Excel harus mencantumkan nama bank dan nomor rekening.</small>
+        <label className="field"><span>Dari tanggal</span>
+          <input className="input" type="date" value={period.from} required disabled={!!busy} onChange={event => changeDate("from", event.target.value)}/>
         </label>
-        <div className="field full modal-actions"><button className="btn btn-primary" disabled={busy}>{busy ? "Memproses…" : "Impor rincian"}</button></div>
+        <label className="field"><span>Sampai tanggal</span>
+          <input className="input" type="date" value={period.to} required disabled={!!busy} onChange={event => changeDate("to", event.target.value)}/>
+        </label>
+        <button className="btn btn-primary" disabled={!!busy}>{busy === "report" ? "Memuat…" : "Tampilkan"}</button>
       </form>
-    </div>}
+    </section> : <div className={`card ${styles.empty}`}>Belum ada rekening bank aktif.</div>}
 
+    {current && locked && <p className={`notice ${styles.space}`}>Rekening dikunci untuk Finance. Mutasi, rincian, dan unduhan tetap tersedia.</p>}
+    {canUpload && <details className={`card ${styles.disclosure} ${styles.space}`} key={accountId}>
+      <summary>Impor rincian dari Excel</summary>
+      <form className={`card-body ${styles.upload}`} onSubmit={upload}>
+        <label className="field"><span>Laporan Buku Bank</span>
+          <input className="input" type="file" name="file" accept=".xls,.xlsx" required disabled={!!busy}/>
+          <small className="hint">.xls atau .xlsx, maksimal 10 MB. Pastikan bank dan nomor rekening sesuai.</small>
+        </label>
+        <button className="btn btn-primary" disabled={!!busy}>{busy === "upload" ? "Mengimpor…" : "Impor rincian"}</button>
+      </form>
+    </details>}
+
+    {busy === "report" && !report && <div className={`card ${styles.empty}`} role="status">Memuat mutasi rekening…</div>}
     {report && <>
-      <div className="notice" style={{ marginBottom: 12 }}>
-        <b>{report.rows.length} baris</b> · {matched} cocok · {report.rows.length - matched} perlu diperiksa
-        <div>Tautan ditampilkan ketika tanggal, arah mutasi, dan nominal punya satu pasangan di kedua laporan.</div>
-      </div>
-      <div className="card"><div className="table-wrap"><table className="table">
-        <thead><tr><th>Tanggal</th><th>Keterangan Buku Bank</th><th>No. Bukti</th><th>Debet buku</th><th>Kredit buku</th><th>Saldo buku</th><th>Rekening Koran</th></tr></thead>
-        <tbody>
-          {report.rows.map(row => <tr key={row.id}>
-            <td>{dateLabel(row.entry_date)}</td><td>{row.description}</td><td>{row.proof_no || "–"}</td>
-            <td className="mono">{money.format(row.debit_amount)}</td><td className="mono">{money.format(row.credit_amount)}</td><td className="mono">{money.format(row.balance)}</td>
-            <td><span className={row.transaction ? "badge green" : "badge"}>{states[row.status]}</span>
-              {row.transaction && <div>
-                <a href={"/finance/bank-statement?" + query(report.account.id, row.entry_date, row.entry_date) + "#transaction-" + row.transaction.id}>{row.transaction.description}</a>
-                <div><small className="muted">{row.transaction.source}</small></div>
-              </div>}
-            </td>
-          </tr>)}
-          {!report.rows.length && <tr><td colSpan={7}>Belum ada rincian untuk periode ini.</td></tr>}
-        </tbody>
-      </table></div></div>
-      {report.imports.length > 0 && <div className="card" style={{ marginTop: 14 }}>
-        <div style={{ padding: 16 }}><b>Riwayat Impor Rincian</b></div>
+      <section className={`card ${styles.report} ${styles.space}`} aria-labelledby="bank-details-transactions" aria-busy={busy === "report"}>
+        <div className={`card-head ${styles.reportHead}`}><div>
+          <h3 id="bank-details-transactions">Mutasi Rekening Koran</h3>
+          <p>{dateLabel(report.period.from)} – {dateLabel(report.period.to)} · {report.account.currency}</p>
+        </div>
+          <a className="btn btn-secondary" href={endpoint + "?" + query(report.account.id, report.period) + "&export=1"}>Unduh Excel</a>
+        </div>
+        {counts.ALL > 0 && <div className={styles.statusFilters} role="group" aria-label="Saring status rincian">
+          {filters.filter(status => status !== "AMBIGUOUS" || counts.AMBIGUOUS > 0).map(status =>
+            <button type="button" className={styles.statusFilter} key={status} aria-pressed={filter === status}
+              onClick={() => setFilter(status)}>{filterLabels[status]} <strong>{counts[status]}</strong></button>)}
+        </div>}
+        <div className="table-wrap"><table className={`table ${styles.statement}`}>
+          <thead><tr><th scope="col">Tanggal</th><th scope="col">Mutasi</th><th scope="col">Debit</th>
+            <th scope="col">Kredit</th><th scope="col">Saldo</th><th scope="col">Rincian Buku Bank</th></tr></thead>
+          <tbody>
+            {visible?.map(row => {
+              const day = row.transaction_at.slice(0, 10);
+              const detail = row.detail_id ? details.get(row.detail_id) : undefined;
+              return <tr key={row.id}>
+                <td className="nowrap">{dateLabel(day)}</td>
+                <td className={styles.description}>
+                  {row.balance === null ? row.description :
+                    <a className={styles.link} href={statementPath + "?" + query(report.account.id, { from: day, to: day }) + "#transaction-" + row.id}>{row.description}</a>}
+                  {row.reference_no && <small className={`muted ${styles.metadata}`}>Ref. {row.reference_no}</small>}
+                </td>
+                <td className={`mono ${styles.number}`}>{row.debit_amount ? money.format(row.debit_amount) : "–"}</td>
+                <td className={`mono ${styles.number}`}>{row.credit_amount ? money.format(row.credit_amount) : "–"}</td>
+                <td className={`mono ${styles.number}`}>{row.balance === null
+                  ? <span aria-label="Saldo awal belum tersedia" title="Saldo awal belum tersedia">–</span>
+                  : money.format(row.balance)}</td>
+                <td className={styles.detail}>
+                  {detail ? <details className={styles.bookDetail}>
+                    <summary>
+                      {detail.description}
+                      {detail.proof_no && <small className={`muted ${styles.metadata}`}>No. bukti {detail.proof_no}</small>}
+                    </summary>
+                    <dl>
+                      <dt>Debet buku</dt><dd>{money.format(detail.debit_amount)}</dd>
+                      <dt>Kredit buku</dt><dd>{money.format(detail.credit_amount)}</dd>
+                      <dt>Saldo buku</dt><dd>{money.format(detail.balance)}</dd>
+                    </dl>
+                  </details> : <span className={`badge ${row.status === "AMBIGUOUS" ? "purple" : "orange"}`}>{bankDetailStatusLabels[row.status]}</span>}
+                </td>
+              </tr>;
+            })}
+            {!visible?.length && <tr><td colSpan={6} className={styles.empty}>
+              {counts.ALL === 0 ? "Belum ada mutasi rekening pada periode ini." : "Tidak ada mutasi dengan status ini."}
+            </td></tr>}
+          </tbody>
+        </table></div>
+      </section>
+
+      {unlinked.length > 0 && <details className={`card ${styles.disclosure} ${styles.space}`} key={query(report.account.id, report.period)} open={counts.ALL === 0 || undefined}>
+        <summary>Rincian Buku Bank belum tertaut <span className="muted">({unlinked.length})</span></summary>
         <div className="table-wrap"><table className="table">
-          <thead><tr><th>File sumber</th><th>Periode</th><th>Ditambahkan</th><th>Dilewati</th></tr></thead>
+          <thead><tr><th scope="col">Tanggal</th><th scope="col">Keterangan Buku Bank</th><th scope="col">No. Bukti</th>
+            <th scope="col">Debet Buku</th><th scope="col">Kredit Buku</th><th scope="col">Saldo Buku</th><th scope="col">Status</th></tr></thead>
+          <tbody>{unlinked.map(row => <tr key={row.id}>
+            <td className="nowrap">{dateLabel(row.entry_date)}</td><td>{row.description}</td><td>{row.proof_no || "–"}</td>
+            <td className="mono nowrap">{money.format(row.debit_amount)}</td><td className="mono nowrap">{money.format(row.credit_amount)}</td>
+            <td className="mono nowrap">{money.format(row.balance)}</td>
+            <td><span className={`badge ${row.status === "AMBIGUOUS" ? "purple" : "gray"}`}>{bankDetailStatusLabels[row.status]}</span></td>
+          </tr>)}</tbody>
+        </table></div>
+      </details>}
+      {report.imports.length > 0 && <details className={`card ${styles.disclosure}`}>
+        <summary>Riwayat Impor Rincian <span className="muted">({report.imports.length})</span></summary>
+        <div className="table-wrap"><table className="table">
+          <thead><tr><th scope="col">File sumber</th><th scope="col">Periode</th><th scope="col">Ditambahkan</th><th scope="col">Dilewati</th></tr></thead>
           <tbody>{report.imports.map(item => <tr key={item.id}>
-            <td>{item.document_id ? <a href={`/api/finance/bank-documents/${item.document_id}/download`}>{item.original_name}</a> : item.original_name}</td>
+            <td>{item.document_id ? <a className={styles.link} href={`/api/finance/bank-documents/${item.document_id}/download`}>{item.original_name}</a> : item.original_name}</td>
             <td>{dateLabel(item.period_from)} – {dateLabel(item.period_to)}</td><td>{item.inserted_count}</td><td>{item.duplicate_count}</td>
           </tr>)}</tbody>
         </table></div>
-      </div>}
+      </details>}
     </>}
   </main>;
 }

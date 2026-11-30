@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import * as XLSX from "xlsx";
 import { getCurrentUser } from "@/lib/auth";
+import { bankDetailStatusLabels } from "@/lib/bank-detail-status";
 import { getBankDetails, importBankDetails } from "@/lib/bank-details";
 import { BankWriteError, bankWriteStatus } from "@/lib/bank-write";
 import { canEditFinance, canSeeBankStatement } from "@/lib/permissions";
@@ -23,18 +24,33 @@ export async function GET(request: Request) {
     const data = await getBankDetails(query.get("account_id") ?? "", from, to);
     if (query.get("export") !== "1") return NextResponse.json({ ok: true, data });
 
+    const details = new Map(data.rows.map(row => [row.id, row]));
     const sheet = XLSX.utils.aoa_to_sheet([
       ["Rincian Rekening Koran", data.account.bank_name, String(data.account.account_number)],
       ["Periode", from, to],
-      ["Tanggal", "Keterangan", "No. Bukti", "Debet buku", "Kredit buku", "Saldo buku",
-        "Status pencocokan", "Sumber rekening koran", "Keterangan rekening koran", "File Excel asal"],
-      ...data.rows.map(row => [row.entry_date, row.description, row.proof_no, row.debit_amount, row.credit_amount,
-        row.balance, row.status === "LINKED" ? "Cocok" : row.status === "AMBIGUOUS" ? "Perlu diperiksa" : "Belum cocok",
-        row.transaction?.source ?? null, row.transaction?.description ?? null, row.original_name]),
+      ["Tanggal & Waktu", "Mutasi Rekening Koran", "No. Referensi", "Debit", "Kredit", "Saldo Rekening",
+        "Status Rincian", "Keterangan Buku Bank", "No. Bukti", "Debet Buku", "Kredit Buku", "Saldo Buku",
+        "Sumber Rekening Koran", "File Excel Asal"],
+      ...data.transactions.map(row => {
+        const book = details.get(row.detail_id ?? "");
+        return [row.transaction_at, row.description, row.reference_no, row.debit_amount, row.credit_amount, row.balance,
+          bankDetailStatusLabels[row.status], book?.description, book?.proof_no, book?.debit_amount, book?.credit_amount,
+          book?.balance, row.source, book?.original_name];
+      }),
     ]);
-    sheet["!cols"] = [13, 55, 25, 16, 16, 16, 22, 23, 55, 36].map(wch => ({ wch }));
+    sheet["!cols"] = [22, 50, 25, 16, 16, 18, 24, 50, 25, 16, 16, 18, 23, 36].map(wch => ({ wch }));
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, sheet, "Rincian Rekening Koran");
+    const unlinked = data.rows.filter(row => row.status !== "LINKED");
+    if (unlinked.length) {
+      const bookSheet = XLSX.utils.aoa_to_sheet([
+        ["Tanggal", "Keterangan Buku Bank", "No. Bukti", "Debet Buku", "Kredit Buku", "Saldo Buku", "Status", "File Excel Asal"],
+        ...unlinked.map(row => [row.entry_date, row.description, row.proof_no, row.debit_amount, row.credit_amount,
+          row.balance, bankDetailStatusLabels[row.status], row.original_name]),
+      ]);
+      bookSheet["!cols"] = [13, 50, 25, 16, 16, 18, 30, 36].map(wch => ({ wch }));
+      XLSX.utils.book_append_sheet(workbook, bookSheet, "Buku Bank Belum Tertaut");
+    }
     const bytes = new Uint8Array(XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }));
     return new NextResponse(bytes, { headers: {
       "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
