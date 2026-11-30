@@ -34,7 +34,7 @@ export async function GET(request:Request){
               d.document_kind,d.description,d.original_name,d.mime_type,d.original_size,d.stored_size,d.is_compressed,
               DATE_FORMAT(d.created_at,'%Y-%m-%d %H:%i:%s') created_at,u.name uploader_name
        FROM siap_bank_documents d
-       JOIN siap_bank_accounts a ON a.id=d.bank_account_id
+       JOIN siap_bank_accounts a ON a.id=d.bank_account_id AND a.trashed_at IS NULL
        JOIN siap_users u ON u.id=d.uploaded_by
        ${where}
        ORDER BY d.document_date DESC,d.created_at DESC`,params

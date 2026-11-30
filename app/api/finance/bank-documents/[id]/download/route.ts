@@ -12,7 +12,10 @@ export async function GET(_request:Request,{params}:{params:{id:string}}){
   if(!user) return NextResponse.json({ok:false,error:"Unauthorized"},{status:401});
   if(!canSeeBankStatement(user.role)) return NextResponse.json({ok:false,error:"Forbidden"},{status:403});
   const [rows]=await db.query<RowDataPacket[]>(
-    `SELECT original_name,storage_path,mime_type,is_compressed FROM siap_bank_documents WHERE id=? LIMIT 1`,
+    `SELECT d.original_name,d.storage_path,d.mime_type,d.is_compressed
+     FROM siap_bank_documents d
+     JOIN siap_bank_accounts a ON a.id=d.bank_account_id AND a.trashed_at IS NULL
+     WHERE d.id=? LIMIT 1`,
     [params.id]
   );
   const row=rows[0];

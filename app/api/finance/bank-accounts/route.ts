@@ -9,10 +9,23 @@ import { amount, dateOnly, required, str } from "@/lib/http";
 
 export const runtime="nodejs";
 
-export async function GET(){
+export async function GET(request:Request){
   const user=await getCurrentUser();
   if(!user) return NextResponse.json({ok:false,error:"Unauthorized"},{status:401});
   if(!canSeeBankStatement(user.role)) return NextResponse.json({ok:false,error:"Forbidden"},{status:403});
+  if (new URL(request.url).searchParams.get("trash") === "1") {
+    if (user.role !== "ROOT_ADMIN") {
+      return NextResponse.json({ ok: false, error: "Sampah rekening hanya tersedia untuk Root Admin." }, { status: 403 });
+    }
+    const [rows] = await db.query<RowDataPacket[]>(
+      `SELECT a.id,a.bank_name,a.account_number,a.account_name,
+              DATE_FORMAT(a.trashed_at,'%Y-%m-%dT%H:%i:%sZ') trashed_at,u.name trashed_by_name
+       FROM siap_bank_accounts a JOIN siap_users u ON u.id=a.updated_by
+       WHERE a.is_active=0 AND a.trashed_at IS NOT NULL
+       ORDER BY a.trashed_at DESC,a.id`,
+    );
+    return NextResponse.json({ ok: true, data: rows });
+  }
   const [rows]=await db.query<RowDataPacket[]>(
     `SELECT a.*,u.name updated_by_name,
        DATE_FORMAT(LEAST(a.opening_balance_date, COALESCE(
@@ -47,6 +60,9 @@ export async function POST(request:Request){
     await auditLog({user,action:"BANK_ACCOUNT_CREATE",entityType:"BANK_ACCOUNT",entityId:id,metadata:{bankName,accountName,accountNumber,openingBalance,openingBalanceDate},request});
     return NextResponse.json({ok:true,data:{id}},{status:201});
   }catch(e){
+    if (e instanceof Error && "code" in e && e.code === "ER_DUP_ENTRY") {
+      return NextResponse.json({ ok: false, error: "Nomor rekening sudah terdaftar. Rekening di Sampah dapat dipulihkan oleh Root Admin." }, { status: 409 });
+    }
     return NextResponse.json({ok:false,error:e instanceof Error?e.message:"Gagal menambah rekening."},{status:400});
   }
 }

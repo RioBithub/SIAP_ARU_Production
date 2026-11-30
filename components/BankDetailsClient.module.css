@@ -24,6 +24,12 @@
   flex-wrap: wrap;
 }
 
+.reportActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .statusFilters {
   display: flex;
   flex-wrap: wrap;

@@ -170,7 +170,11 @@ export default function BankDetailsClient({
           <h3 id="bank-details-transactions">Mutasi Rekening Koran</h3>
           <p>{dateLabel(report.period.from)} – {dateLabel(report.period.to)} · {report.account.currency}</p>
         </div>
-          <a className="btn btn-secondary" href={endpoint + "?" + query(report.account.id, report.period) + "&export=1"}>Unduh Excel</a>
+          <div className={styles.reportActions}>
+            {user.role === "ROOT_ADMIN" && <a className="btn btn-secondary"
+              href={statementPath + "?" + query(report.account.id, report.period) + "&manage_account=1"}>Kelola rekening</a>}
+            <a className="btn btn-secondary" href={endpoint + "?" + query(report.account.id, report.period) + "&export=1"}>Unduh Excel</a>
+          </div>
         </div>
         {counts.ALL > 0 && <div className={styles.statusFilters} role="group" aria-label="Saring status rincian">
           {filters.filter(status => status !== "AMBIGUOUS" || counts.AMBIGUOUS > 0).map(status =>
