@@ -1,6 +1,7 @@
 import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 import type { SessionUser } from "@/lib/types";
 import { INVOICE_INCOMING, SPK_INCOMING, SPK_OUTGOING } from "@/lib/business-documents";
+import { hasSecretariatRole } from "@/lib/correspondence-workflow";
 import { invoiceVerified } from "@/lib/v11-data";
 import { PERSEKOT_DOCUMENTS, type InvoicePaymentMode, type PaymentDocumentCode, type PaymentRecipient } from "@/lib/v11-workflow";
 
@@ -118,7 +119,7 @@ export async function requirePaymentDocuments(conn: Queryable, letterId: string,
 export async function canEditPaymentDocuments(conn: Queryable, letter: RowDataPacket, user: SessionUser) {
   if (["CANCELLED", "REJECTED", "COMPLETED"].includes(letter.status)) return false;
   if (user.role === "ROOT_ADMIN" || user.id === letter.created_by || user.id === letter.current_owner_user_id ||
-      (user.role === "SECRETARIAT" && letter.status === "SECRETARIAT_INTAKE")) return true;
+      (hasSecretariatRole(user) && letter.status === "SECRETARIAT_INTAKE")) return true;
   if (user.role === "MANAGER") {
     if (user.id === letter.routing_target_user_id) return true;
     const [managers] = await conn.query<RowDataPacket[]>(

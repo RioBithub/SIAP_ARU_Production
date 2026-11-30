@@ -1,5 +1,6 @@
 import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 import type { SessionUser } from "@/lib/types";
+import { hasSecretariatRole } from "@/lib/correspondence-workflow";
 
 type Queryable = Pick<PoolConnection, "query">;
 export const isNotaDraft = (letter: RowDataPacket) =>
@@ -14,7 +15,7 @@ export const canEditNotaDocument = (user: SessionUser, letter: RowDataPacket, wo
 
 export const canUploadNotaSignature = (user: SessionUser, letter: RowDataPacket, workflow: RowDataPacket) =>
   canEditNotaDocument(user, letter, workflow) || (isNotaDraft(letter)
-    && user.role === "SECRETARIAT" && workflow.nota_signature_assistant_user_id === user.id);
+    && hasSecretariatRole(user) && workflow.nota_signature_assistant_user_id === user.id);
 
 export const isDirectNota = (workflow?: RowDataPacket | null) =>
   workflow?.kind === "NOTA_REPLY" || workflow?.kind === "NOTA_DIRECT";

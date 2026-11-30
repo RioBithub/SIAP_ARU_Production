@@ -141,7 +141,7 @@ export async function GET(_:Request,{params}:{params:{id:string}}) {
     outgoingSigning: Boolean(workflow && canPrepareOutgoingSignature(user, letter)),
     outgoingSigningMode: workflow && canPrepareOutgoingSignature(user, letter) ? mekariMode() : null,
     sandboxAttachments: sandboxAttachmentsEnabled(),
-    sandboxSigning: sandboxAttachmentsEnabled() && canHandleSecretariat(user.role) &&
+    sandboxSigning: sandboxAttachmentsEnabled() && canHandleSecretariat(user) &&
       !(nota && assistant?.id === user.id),
     sourceLetter, sourceDisposition, hasSourceDisposition: Boolean(sourceDispositionId), hasSourceLetter: Boolean(sourceLetterId)}});
 }
@@ -170,7 +170,7 @@ export async function PATCH(request: Request, { params }: { params: { id: string
       const root = user.role === "ROOT_ADMIN";
       const nota = Boolean(v11 && letter.direction === "INTERNAL");
       const intake = letter.uses_secretariat && letter.direction === "INCOMING" && letter.status === "SECRETARIAT_INTAKE";
-      const editable = intake ? owner || canHandleSecretariat(user.role)
+      const editable = intake ? owner || canHandleSecretariat(user)
         : managed || letter.uses_secretariat || v11 ? draft && (owner || root)
           || (nota && canEditNotaDocument(user, letter, v11))
         : root || (owner && draft);

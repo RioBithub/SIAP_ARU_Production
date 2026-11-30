@@ -43,12 +43,12 @@ export async function notifyWorkflow(conn: Connection, event: {
     if (!letter) return;
     const [users] = await conn.query<RowDataPacket[]>(
       `SELECT u.id FROM siap_users u WHERE u.is_active=1 AND (
-        u.id=? OR (? IS NULL AND u.role=?)
+        u.id=? OR (? IS NULL AND (u.role=? OR (?='SECRETARIAT' AND u.secretariat_access=1)))
         OR (? IN ('APPROVED','REJECTED','ISSUED','COMPLETED') AND u.id=?)
         OR (?='APPROVED' AND (?='INVOICE_MASUK' OR ? IN ('PERSEKOT','PAYMENT_REQUEST')) AND EXISTS (
           SELECT 1 FROM siap_v11_managers m WHERE m.scope='KSU' AND m.user_id=u.id
         )))`,
-      [letter.current_owner_user_id, letter.current_owner_user_id, letter.current_role,
+      [letter.current_owner_user_id, letter.current_owner_user_id, letter.current_role, letter.current_role,
         letter.status, letter.created_by, letter.status, letter.document_type, letter.workflow_kind],
     );
     for (const user of users) recipients.add(String(user.id));

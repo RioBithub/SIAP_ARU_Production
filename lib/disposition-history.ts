@@ -24,7 +24,7 @@ export async function listHistoryTasks(conn: Queryable, user: SessionUser, lette
   if (!letterIds.length) return [];
   const access = dispositionAccess(user);
   const letter = letterAccess(user);
-  const reportAccess = outgoingReport && canHandleSecretariat(user.role)
+  const reportAccess = outgoingReport && canHandleSecretariat(user)
     ? ` OR (d.visibility='ROUTE' AND ${letter.clause})`
     : "";
   const [rows] = await conn.query<HistoryTask[]>(

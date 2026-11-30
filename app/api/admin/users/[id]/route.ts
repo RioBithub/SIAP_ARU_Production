@@ -16,12 +16,15 @@ export async function PATCH(request: Request, { params }: { params: { id: string
     if (!fields || typeof fields !== "object" || Array.isArray(fields)) throw new Error("Data akun tidak valid.");
     const role = str(fields.role, 40);
     if (role && !Object.hasOwn(ROLE_LABELS, role)) throw new Error("Role tidak valid.");
+    if (fields.secretariat_access !== undefined && typeof fields.secretariat_access !== "boolean") {
+      throw new Error("Pilihan akses Sekretariat tidak valid.");
+    }
     const updatedName = fields.name === undefined ? undefined : profileName(fields.name);
     const updatedEmail = fields.email === undefined ? undefined : profileEmail(fields.email);
     const passwordHash = fields.password ? await hashPassword(String(fields.password)) : null;
     const profile = await withTransaction(async conn => {
       const [[target]] = await conn.query<RowDataPacket[]>(
-        "SELECT name,email,alias,unit_name FROM siap_users WHERE id=? FOR UPDATE", [params.id],
+        "SELECT name,email,alias,unit_name,role,secretariat_access FROM siap_users WHERE id=? FOR UPDATE", [params.id],
       );
       if (!target) return null;
       const before = { name: String(target.name), email: String(target.email), alias: target.alias as string | null, unit_name: target.unit_name as string | null };
@@ -32,17 +35,21 @@ export async function PATCH(request: Request, { params }: { params: { id: string
         unit_name: fields.unit_name === undefined ? before.unit_name : profileOptional(fields.unit_name, "Unit", 120),
       };
       const isActive = typeof fields.is_active === "boolean" ? Number(fields.is_active) : null;
+      const hadSecretariatAccess = Number(target.secretariat_access) === 1;
+      const secretariatAccess = (role || target.role) !== "SECRETARIAT" && (fields.secretariat_access ?? hadSecretariatAccess);
       await conn.execute(
         `UPDATE siap_users SET name=?,email=?,alias=?,role=COALESCE(NULLIF(?,''),role),
-          unit_name=?,is_active=COALESCE(?,is_active),
+          unit_name=?,is_active=COALESCE(?,is_active),secretariat_access=?,
           password_hash=COALESCE(?,password_hash) WHERE id=?`,
-        [after.name, after.email, after.alias, role, after.unit_name, isActive, passwordHash, params.id],
+        [after.name, after.email, after.alias, role, after.unit_name, isActive, Number(secretariatAccess), passwordHash, params.id],
       );
       await auditProfileUpdate(conn, user, params.id, before, after, "ADMIN", request);
-      if (role || isActive !== null || passwordHash) {
+      const accessChanged = hadSecretariatAccess !== secretariatAccess;
+      if (role || isActive !== null || passwordHash || accessChanged) {
         await auditLog({
           user, action: "USER_UPDATE", entityType: "USER", entityId: params.id,
-          metadata: { role: role || undefined, is_active: fields.is_active, passwordReset: passwordHash ? true : undefined }, request,
+          metadata: { role: role || undefined, is_active: fields.is_active, passwordReset: passwordHash ? true : undefined,
+            secretariat_access: accessChanged ? secretariatAccess : undefined }, request,
         }, conn);
       }
       return after;

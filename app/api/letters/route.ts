@@ -81,8 +81,13 @@ async function listLetters(request: Request, user: SessionUser) {
   if (status === "SENT") where.push("l.status='ISSUED' AND l.sent_date IS NOT NULL");
   else if (status) { where.push("l.status=?"); params.push(status); }
   if (url.searchParams.get("queue") === "secretariat") {
-    if (!canHandleSecretariat(user.role)) return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
-    where.push("l.uses_secretariat=1 AND l.`current_role`='SECRETARIAT'");
+    if (!canHandleSecretariat(user)) return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
+    if (direction === "INTERNAL") {
+      where.push("v.nota_signature_assistant_user_id=? AND l.status IN ('DRAFT','RETURNED_STAFF')");
+      params.push(user.id);
+    } else {
+      where.push("l.uses_secretariat=1 AND l.`current_role`='SECRETARIAT'");
+    }
   }
   if (documentType) { where.push("l.document_type=?"); params.push(documentType); }
   if (year && /^\d{4}$/.test(year)) { where.push("YEAR(l.letter_date)=?"); params.push(Number(year)); }
@@ -170,11 +175,11 @@ export async function POST(request: Request) {
       throw new Error("Aktifkan akun Sekretariat sebelum menerima atau membuat surat V11.");
     }
     const usesSecretariat = hasSecretariat;
-    if (direction === "INCOMING" && !canRegisterIncoming(user.role) &&
+    if (direction === "INCOMING" && !canRegisterIncoming(user.role) && !canHandleSecretariat(user) &&
         !(usesSecretariat && REVIEW_ROLES.some(role => role === user.role))) {
       return NextResponse.json({ ok: false, error: "Akun ini tidak dapat menyerahkan Surat Masuk." }, { status: 403 });
     }
-    const needsRegistration = direction === "INCOMING" && usesSecretariat && (v11 || !canHandleSecretariat(user.role));
+    const needsRegistration = direction === "INCOMING" && usesSecretariat && (v11 || !canHandleSecretariat(user));
     const assignedFinance = user.role === "FINANCE" && Boolean(str(body.source_disposition_id, 36));
     if (direction === "OUTGOING" && !canCreateOutgoing(user.role) && !assignedFinance) {
       return NextResponse.json({ ok: false, error: "Surat keluar disusun oleh Staff Administrasi atau Root Admin." }, { status: 403 });

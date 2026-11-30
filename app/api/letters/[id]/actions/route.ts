@@ -27,6 +27,7 @@ import { DELIVERY_METHODS, jakartaDate } from "@/lib/v11-workflow";
 import { requireInvoicePaid } from "@/lib/v11-finance";
 import { REGISTER_ACC_STATUS } from "@/lib/register-acc-types";
 import { mekariMode, MEKARI_PILOT_JOB_MODE } from "@/lib/mekari-sign";
+import type { SessionUser } from "@/lib/types";
 
 export const runtime="nodejs";
 
@@ -54,9 +55,9 @@ async function getActiveRoleUser(conn: PoolConnection, role:string){
   return rows[0]||null;
 }
 
-function assertCurrentReviewer(user:any,letter:any,expected:string){
+function assertCurrentReviewer(user: SessionUser, letter: RowDataPacket, expected: string) {
   if(user.role==="ROOT_ADMIN") return;
-  if(user.role!==expected)
+  if(user.role!==expected && !(expected==="SECRETARIAT" && canHandleSecretariat(user)))
     throw new Error("Approval harus dilakukan role pada tahap saat ini.");
 
   if(letter.current_owner_user_id &&
@@ -149,7 +150,7 @@ export async function POST(request:Request,{params}:{params:{id:string}}) {
       const outgoing = direction === "OUTGOING";
       const incomingViaSecretariat = secretariat && direction === "INCOMING";
       const atSecretariat = secretariat && letter.current_role === "SECRETARIAT";
-      const handlesSecretariat = atSecretariat && canHandleSecretariat(user.role);
+      const handlesSecretariat = atSecretariat && canHandleSecretariat(user);
       let signature: SignatureMethod | null = null;
       let signatureProvenance: string | null = null;
       let signatureAttachmentId: string | null = null;

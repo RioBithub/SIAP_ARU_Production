@@ -14,6 +14,7 @@ import { activeNotaAccount, listNotaRecipients, notaPartyLabel } from "@/lib/not
 import { checkedCorrespondenceLayout, senderTitle, signatureAccountName } from "@/lib/correspondence-layout";
 import { correspondenceDraft, saveCorrespondencePdf } from "@/lib/correspondence-draft-data";
 import { defaultNotaFormatId, reserveLetterNumber } from "@/lib/numbering";
+import { hasSecretariatRole } from "@/lib/correspondence-workflow";
 import { readStoredFile } from "@/lib/upload";
 import { proofMimeType, saveProof, takeFile, v11Letter } from "@/lib/v11-data";
 
@@ -51,7 +52,7 @@ export async function POST(request: Request, { params }: { params: { id: string 
       if (action === "ASSIGN_ASSISTANT") {
         const selectedId = str(body.assistant_id, 36);
         const assistant = selectedId ? await activeNotaAccount(conn, selectedId) : null;
-        if (selectedId && assistant?.role !== "SECRETARIAT") throw new Error("Pilih akun Sekretariat yang aktif.");
+        if (selectedId && (!assistant || !hasSecretariatRole(assistant))) throw new Error("Pilih akun Sekretariat yang aktif.");
         assistantId = assistant?.id ?? null;
         if (assistantId === workflow.nota_signature_assistant_user_id) return true;
         await conn.execute("UPDATE siap_v11_letters SET nota_signature_assistant_user_id=? WHERE letter_id=?",

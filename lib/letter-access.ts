@@ -2,14 +2,16 @@ import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 import { db } from "@/lib/db";
 import type { SessionUser } from "@/lib/types";
 import { REGISTER_ACC_ROLES, REGISTER_ACC_STATUS } from "@/lib/register-acc-types";
+import { hasSecretariatRole } from "@/lib/correspondence-workflow";
 
 export function letterAccess(user: SessionUser) {
   if (user.role === "ROOT_ADMIN") return { clause: "l.deleted_at IS NULL", params: [] };
   const registerAccess = REGISTER_ACC_ROLES.includes(user.role) ? "" : ` AND l.status<>'${REGISTER_ACC_STATUS}'`;
+  const sharedRole = hasSecretariatRole(user) ? "SECRETARIAT" : user.role;
   return {
     clause: `(l.deleted_at IS NULL${registerAccess} AND (
       l.is_public=1 OR l.created_by=? OR l.current_owner_user_id=?
-      OR (l.current_owner_user_id IS NULL AND l.\`current_role\`=?)
+      OR (l.current_owner_user_id IS NULL AND l.\`current_role\` IN (?,?))
       OR EXISTS (SELECT 1 FROM siap_dispositions d WHERE d.letter_id=l.id
         AND (d.to_user_id=? OR d.from_user_id=? OR d.current_owner_user_id=?))
       OR EXISTS (
@@ -37,8 +39,8 @@ export function letterAccess(user: SessionUser) {
       OR EXISTS (SELECT 1 FROM siap_letter_actions a WHERE a.letter_id=l.id AND a.actor_user_id=?
         AND (l.direction<>'INTERNAL' OR a.action NOT IN ('UPLOAD_NOTA_SIGNATURE','RESPONSE')))
     ))`,
-    params: [user.id, user.id, user.role, user.id, user.id, user.id,
-      user.id, user.id, user.id, user.id, user.id, user.role, user.id, user.id, user.role,
+    params: [user.id, user.id, user.role, sharedRole, user.id, user.id, user.id,
+      user.id, user.id, user.id, user.id, user.id, user.role, user.id, user.id, sharedRole,
       user.id, user.role, user.id, user.id],
   };
 }

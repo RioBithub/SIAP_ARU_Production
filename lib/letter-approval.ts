@@ -1,5 +1,5 @@
 import type { PoolConnection, RowDataPacket } from "mysql2/promise";
-import { reviewRole } from "@/lib/correspondence-workflow";
+import { canHandleSecretariat, reviewRole } from "@/lib/correspondence-workflow";
 import type { SessionUser } from "@/lib/types";
 
 type Queryable = Pick<PoolConnection, "query">;
@@ -30,7 +30,8 @@ export async function reversibleApproval(conn: Queryable, user: SessionUser, let
   );
   const approval = actions[0];
   if (!approval || !["APPROVE", "APPROVE_FINAL"].includes(approval.action) || approval.to_status !== letter.status ||
-      (user.role !== "ROOT_ADMIN" && approval.actor_user_id !== user.id)) return null;
+      (user.role !== "ROOT_ADMIN" && (approval.actor_user_id !== user.id ||
+        (approval.from_status === "SECRETARIAT_REVIEW" && !canHandleSecretariat(user))))) return null;
   if (!snapshot) {
     // Older approvals can be recovered only when the last transition and its reviewer are unambiguous.
     if (actions[1] && Number(new Date(approval.created_at)) === Number(new Date(actions[1].created_at))) return null;
@@ -41,7 +42,8 @@ export async function reversibleApproval(conn: Queryable, user: SessionUser, let
   }
   if (snapshot.ownerId) {
     const [[owner]] = await conn.query<RowDataPacket[]>(
-      "SELECT id FROM siap_users WHERE id=? AND role=? AND is_active=1", [snapshot.ownerId, snapshot.role],
+      `SELECT id FROM siap_users WHERE id=? AND is_active=1 AND (role=? OR (?='SECRETARIAT' AND secretariat_access=1))`,
+      [snapshot.ownerId, snapshot.role, snapshot.role],
     );
     if (!owner) return null;
   }
