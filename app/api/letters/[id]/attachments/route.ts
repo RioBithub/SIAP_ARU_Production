@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { REGISTER_ACC_STATUS } from "@/lib/register-acc-types";
 import type { RowDataPacket } from "mysql2";
 import { getCurrentUser } from "@/lib/auth";
 import { withTransaction } from "@/lib/db";
@@ -28,6 +29,7 @@ export async function POST(request:Request,{params}:{params:{id:string}}){
       );
       const letter = letters[0];
       if (!letter) throw new Error("Surat tidak ditemukan.");
+      if (letter.status === REGISTER_ACC_STATUS) throw new Error("Unggah PDF melalui Register ACC.");
       const workflow = await v11Letter(params.id, conn);
       if (workflow && ["COMPLETED","CANCELLED","REJECTED","ISSUED"].includes(letter.status)) {
         throw new Error("Berkas final hanya dapat dibaca.");

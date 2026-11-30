@@ -1,0 +1,111 @@
+.header,
+.actions,
+.toolbar,
+.search,
+.formActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.header,
+.actions,
+.toolbar,
+.formActions {
+  flex-wrap: wrap;
+}
+
+.header {
+  justify-content: space-between;
+}
+
+.toolbar {
+  padding: 14px 16px;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+}
+
+.search {
+  flex: 1 1 280px;
+  max-width: 410px;
+}
+
+.search input {
+  min-width: 0;
+  width: 100%;
+}
+
+.card {
+  overflow: hidden;
+}
+
+.subject {
+  min-width: 260px;
+  width: 36%;
+}
+
+.subject small {
+  display: block;
+  margin-top: 3px;
+}
+
+.textButton {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--navy);
+  text-align: left;
+  font-weight: 750;
+}
+
+.textButton:hover,
+.textButton:focus-visible {
+  text-decoration: underline;
+}
+
+.card td.empty {
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.formActions {
+  justify-content: flex-end;
+  align-self: end;
+}
+
+.detail {
+  display: grid;
+  gap: 12px;
+}
+
+.detail h4 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.meta {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 5px 12px;
+  margin: 0;
+}
+
+.meta dt {
+  color: var(--muted);
+}
+
+.meta dd {
+  margin: 0;
+}
+
+.body {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.upload {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}

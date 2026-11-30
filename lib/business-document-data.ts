@@ -15,7 +15,7 @@ export async function findLetterReferences(
   conn: Queryable = db,
 ) {
   const access = letterAccess(user);
-  const where = [access.clause];
+  const where = [access.clause, "l.status<>'REGISTERED_ACC'"];
   const params: string[] = [...access.params];
   if (options.kind === "spk") {
     where.push("l.direction IN ('INCOMING','OUTGOING') AND l.document_type IN (?,?)");

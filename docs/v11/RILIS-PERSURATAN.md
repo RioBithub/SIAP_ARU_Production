@@ -25,6 +25,7 @@ Jalankan dari sesi operator VPS yang mengelola PM2 `siap-aru`. Langkah ini untuk
     database/migrations/2026-11-23-bank-account-lock-mandiri.sql
     database/migrations/2026-11-23-bank-details-profile.sql
     database/migrations/2026-11-30-bank-account-trash.sql
+    database/migrations/2026-11-30-register-acc.sql
   )
   for migration in "${migrations[@]}"; do
     git cat-file -e "$target:$migration"
@@ -126,7 +127,17 @@ Untuk menyematkan Arial, simpan `arial.ttf` dan `arialbd.ttf` berlisensi pada di
 
 Tab memakai kolom **No. Surat** dan **Tanggal Surat** pada B4:C4. Nota Dinas menggunakan seri UM secara bawaan, dengan pilihan seri Operasional atau Direksi pada draf baru. Seri di luar tabel mengikuti penomoran SIAP. Pada mode Sheets, SIAP membaca dua kolom register setiap kali memperkirakan atau mereservasi nomor. Gangguan koneksi menghentikan pengambilan nomor untuk seri yang terhubung. Nomor diambil dari ruang urut per tahun dan ikut memperhitungkan reservasi lokal serta varian .1, .2, dan seterusnya. Baris bertanggal kosong tetap diperhitungkan sebagai slot terpakai ketika nomor itu bertabrakan.
 
-Google Sheets digunakan dalam mode baca. Jika petugas juga mengambil nomor baru secara manual di Sheet, kedua aplikasi bisa mengambil slot sama pada waktu berdekatan. Gunakan satu jalur penerbitan nomor saat mulai beralih ke SIAP.
+Pembacaan sumber nomor memakai akses baca pada lima tab penomoran. Jika petugas juga mengambil nomor baru secara manual di Sheet, kedua aplikasi bisa mengambil slot sama pada waktu berdekatan. Gunakan satu jalur penerbitan nomor saat mulai beralih ke SIAP.
+
+### Register ACC
+
+Staff, Manager, dan Root Admin membuka **Persuratan → Register ACC**. Pilih **Buat Surat** untuk menghasilkan PDF Surat Keluar atau Nota Dinas dari SIAP, atau **Daftarkan PDF** untuk mengunggah surat yang sudah ada. Nomor yang diisi dipertahankan. Jika dikosongkan, nomor diambil dari seri yang dipilih. Surat langsung tercatat dengan status tanda tangan yang dipilih. Buka entri untuk menambahkan PDF final pada nomor yang sama.
+
+**Batalkan surat** memperbarui status entri menjadi **Dibatalkan** di SIAP, Excel, dan Google Sheets. Entri, nomor, dan berkasnya tetap tersedia. Nomor tersebut tetap tercatat di register penomoran.
+
+**Impor Excel** menerima template Register ACC dan tab yang didukung dari Form Persuratan ARU. Nomor yang sudah tercatat dilewati, dan baris dengan isian kurang lengkap ditampilkan pada hasil impor. **Unduh Excel** mengambil entri yang dapat diakses oleh akun. Staff dan Manager melihat surat yang mereka daftarkan, sedangkan Root Admin bisa melihat seluruh register.
+
+SIAP menyinkronkan entri ke tab **Register ACC** pada spreadsheet yang ditautkan di **Sumber Nomor Surat**. Service account perlu akses edit. PDF tetap di SIAP. Untuk surat Rahasia, perihal dan tujuan disamarkan di Google Sheets. Jika sinkronisasi tertunda, gunakan **Sinkronkan Sheets** dari halaman register.
 
 
 ## Impor rekening koran dan kunci Finance

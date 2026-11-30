@@ -150,6 +150,9 @@ try {
   const letterPurge = await readFile("database/migrations/2026-11-18-letter-purge.sql", "utf8");
   await cn.query(letterPurge);
   await cn.query(letterPurge);
+  const registerAcc = await readFile("database/migrations/2026-11-30-register-acc.sql", "utf8");
+  await cn.query(registerAcc);
+  await cn.query(registerAcc);
   await cn.execute("INSERT INTO siap_v11_managers (scope,user_id) VALUES ('OPS',?),('KSU',?)",
     [accounts.ops.id, accounts.ksu.id]);
   await cn.execute("CREATE TABLE siap_v11_stage_marker (id CHAR(36) PRIMARY KEY)");

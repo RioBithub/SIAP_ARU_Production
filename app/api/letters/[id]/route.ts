@@ -23,6 +23,7 @@ import { activeNotaAccount, directorsForNotaReply, listNotaRecipients, notaParty
   notaReplyRecipient, saveNotaRecipients, validateNotaRecipients } from "@/lib/nota-routing";
 import { discardUncommittedFiles, insertLetterAttachment, listLetterAttachments, markPaymentAttachment, type StoredLetterFile } from "@/lib/letter-uploads";
 import { canEditOutgoingDraft, correspondenceDraft, wordSourceId } from "@/lib/correspondence-draft-data";
+import { REGISTER_ACC_STATUS } from "@/lib/register-acc-types";
 
 export const runtime = "nodejs";
 
@@ -51,6 +52,9 @@ export async function GET(_:Request,{params}:{params:{id:string}}) {
     return user.role === "ROOT_ADMIN"
       ? NextResponse.json({ ok: false, error: "Surat tidak ditemukan." }, { status: 404 })
       : NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
+  }
+  if (letters[0].status === REGISTER_ACC_STATUS) {
+    return NextResponse.json({ ok: false, error: "Buka surat ini melalui Register ACC." }, { status: 409 });
   }
   const [actions, attachments] = await Promise.all([
     listLetterActions(db, user, params.id),
@@ -154,7 +158,7 @@ export async function PATCH(request: Request, { params }: { params: { id: string
     const result = await withTransaction(async conn => {
       const [rows] = await conn.query<RowDataPacket[]>("SELECT * FROM siap_letters WHERE id=? AND deleted_at IS NULL LIMIT 1 FOR UPDATE", [params.id]);
       const letter = rows[0];
-      if (!letter) return 404;
+      if (!letter || letter.status === REGISTER_ACC_STATUS) return 404;
 
       const v11 = await v11Letter(params.id, conn);
       const v11Invoice = Boolean(v11 && letter.document_type === INVOICE_INCOMING);

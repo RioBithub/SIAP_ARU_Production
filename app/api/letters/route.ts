@@ -25,6 +25,7 @@ import { checkedDate, invoiceKey, officialManager, persekotChecklist, receiptFie
   requestingUnit, saveProof, takeFile, v11Enabled, v11Letter } from "@/lib/v11-data";
 import { jakartaDate, staffUnit } from "@/lib/v11-workflow";
 import type { SessionUser } from "@/lib/types";
+import { REGISTER_ACC_STATUS } from "@/lib/register-acc-types";
 
 export const runtime = "nodejs";
 
@@ -52,8 +53,8 @@ async function listLetters(request: Request, user: SessionUser) {
   const trash = url.searchParams.get("trash") === "1";
   if (trash && user.role !== "ROOT_ADMIN") return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
 
-  const where:string[] = ["1=1"];
-  const params:unknown[] = [];
+  const where:string[] = ["l.status<>?"];
+  const params:unknown[] = [REGISTER_ACC_STATUS];
 
   const id = url.searchParams.get("id");
   if (id) { where.push("l.id=?"); params.push(id.slice(0, 36)); }

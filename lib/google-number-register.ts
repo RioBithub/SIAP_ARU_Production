@@ -19,43 +19,53 @@ export function normalizeSheetUrl(input: unknown) {
   return `https://docs.google.com/spreadsheets/d/${id}/edit`;
 }
 
-function tokenAssertion(email: string, key: string) {
+type SheetScope = "spreadsheets.readonly" | "spreadsheets";
+
+function tokenAssertion(email: string, key: string, scope: SheetScope) {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
   const now = Math.floor(Date.now() / 1000);
-  const claims = encode({ iss: email, scope: "https://www.googleapis.com/auth/spreadsheets.readonly",
+  const claims = encode({ iss: email, scope: "https://www.googleapis.com/auth/" + scope,
     aud: tokenUrl, iat: now, exp: now + 3600 });
   const payload = encode({ alg: "RS256", typ: "JWT" }) + "." + claims;
   return payload + "." + createSign("RSA-SHA256").update(payload).sign(key, "base64url");
 }
 
-let token: { value: string; expiresAt: number; path: string } | undefined;
-let pendingToken: Promise<string> | undefined;
+const tokens = new Map<SheetScope, { value: string; expiresAt: number; path: string }>();
+const pendingTokens = new Map<SheetScope, Promise<string>>();
 
-async function exchangeToken(path: string) {
+async function exchangeToken(path: string, scope: SheetScope) {
   try {
     const file = JSON.parse(await readFile(path, "utf8"));
     if (file.type !== "service_account" || typeof file.client_email !== "string" || typeof file.private_key !== "string") {
       throw new Error("INVALID_SERVICE_ACCOUNT");
     }
     const response = await fetch(tokenUrl, { ...requestOptions(), method: "POST", body: new URLSearchParams({
-      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: tokenAssertion(file.client_email, file.private_key),
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: tokenAssertion(file.client_email, file.private_key, scope),
     }) });
     if (!response.ok) throw new Error("GOOGLE_TOKEN_REQUEST_FAILED");
     const payload = await response.json();
     if (typeof payload.access_token !== "string") throw new Error("GOOGLE_TOKEN_INVALID");
-    token = { value: payload.access_token, expiresAt: Date.now() + 1000 * Number(payload.expires_in || 0), path };
-    return token.value;
+    tokens.set(scope, { value: payload.access_token, expiresAt: Date.now() + 1000 * Number(payload.expires_in || 0), path });
+    return payload.access_token as string;
   } catch {
     throw new Error("Koneksi Google belum siap. Periksa konfigurasi service account SIAP di server.");
   }
 }
 
-async function accessToken() {
+export function clearGoogleRegisterToken(scope: SheetScope) {
+  tokens.delete(scope);
+}
+
+export async function googleRegisterAccessToken(scope: SheetScope) {
   const path = process.env.ARU_SHEETS_SERVICE_ACCOUNT_FILE;
   if (!path) throw new Error("Atur service account Google Sheets di server sebelum menggunakan sumber langsung.");
+  const token = tokens.get(scope);
   if (token?.path === path && token.expiresAt - Date.now() > 60_000) return token.value;
-  pendingToken ??= exchangeToken(path).finally(() => { pendingToken = undefined; });
-  return pendingToken;
+  const current = pendingTokens.get(scope);
+  if (current) return current;
+  const pending = exchangeToken(path, scope).finally(() => { pendingTokens.delete(scope); });
+  pendingTokens.set(scope, pending);
+  return pending;
 }
 
 export async function readNumberRegister(sheetUrl: string, sheets: SheetConfig[]) {
@@ -63,12 +73,12 @@ export async function readNumberRegister(sheetUrl: string, sheets: SheetConfig[]
   const api = new URL(`/v4/spreadsheets/${spreadsheetId}/values:batchGet`, sheetsOrigin);
   api.searchParams.set("valueRenderOption", "FORMATTED_VALUE");
   for (const { sheet } of sheets) api.searchParams.append("ranges", `'${sheet.replaceAll("'", "''")}'!B4:C`);
-  const access = await accessToken();
+  const access = await googleRegisterAccessToken("spreadsheets.readonly");
   let result: { valueRanges?: { values?: unknown[][] }[] };
   try {
     const response = await fetch(api, { ...requestOptions(), headers: { Authorization: "Bearer " + access } });
     if (!response.ok) {
-      if (response.status === 401) token = undefined;
+      if (response.status === 401) clearGoogleRegisterToken("spreadsheets.readonly");
       if (response.status === 400) throw new RegisterError("Nama tab pada Sheets harus mengikuti Form Persuratan ARU.");
       if (response.status === 403 || response.status === 404) {
         throw new RegisterError("Spreadsheet belum bisa dibaca. Periksa tautan, Google Sheets API, dan akses Viewer service account.");
