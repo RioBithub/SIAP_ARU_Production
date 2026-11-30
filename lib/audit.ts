@@ -2,6 +2,7 @@ import type { PoolConnection, ResultSetHeader } from "mysql2/promise";
 import { db } from "@/lib/db";
 import type { SessionUser } from "@/lib/types";
 import { notifyWorkflow } from "@/lib/workflow-notifications";
+import { queueLetterSheetChange } from "@/lib/letter-sheet-queue";
 
 export async function auditLog(params: {
   user?: SessionUser;
@@ -27,6 +28,7 @@ export async function auditLog(params: {
     [userId, action, entityType, entityId, details ? JSON.stringify(details) : null, ip, ua]
   );
   await notifyWorkflow(conn, { auditId: result.insertId, actorId: userId, action, entityType, entityId });
+  if (entityId) await queueLetterSheetChange(conn, entityType, action, entityId);
   return result.insertId;
 }
 

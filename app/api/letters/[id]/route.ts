@@ -24,6 +24,7 @@ import { activeNotaAccount, directorsForNotaReply, listNotaRecipients, notaParty
 import { discardUncommittedFiles, insertLetterAttachment, listLetterAttachments, markPaymentAttachment, type StoredLetterFile } from "@/lib/letter-uploads";
 import { canEditOutgoingDraft, correspondenceDraft, wordSourceId } from "@/lib/correspondence-draft-data";
 import { REGISTER_ACC_STATUS } from "@/lib/register-acc-types";
+import { letterSheetState } from "@/lib/letter-sheet-status";
 
 export const runtime = "nodejs";
 
@@ -39,7 +40,7 @@ export async function GET(_:Request,{params}:{params:{id:string}}) {
       rt.name routing_target_name,
       rt.unit_name routing_target_unit,
       nf.name format_name,nf.code format_code,
-      nl.seq_base,nl.variant,
+      nl.seq_base,nl.variant,qs.revision AS sheet_revision,qs.synced_revision AS sheet_synced_revision,qs.removed_at AS sheet_removed_at,
       COALESCE(NULLIF(l.legacy_number_text,''), CASE WHEN nl.seq_base IS NULL THEN NULL WHEN nl.variant>0 THEN CONCAT(nl.seq_base,'.',nl.variant) ELSE CAST(nl.seq_base AS CHAR) END) display_number
      FROM siap_letters l
      JOIN siap_users u ON u.id=l.created_by
@@ -47,6 +48,7 @@ export async function GET(_:Request,{params}:{params:{id:string}}) {
      LEFT JOIN siap_users rt ON rt.id=l.routing_target_user_id
      LEFT JOIN siap_number_formats nf ON nf.id=l.number_format_id
      LEFT JOIN siap_number_ledger nl ON nl.letter_id=l.id
+     LEFT JOIN siap_letter_sheet_sync qs ON qs.letter_id=l.id
      WHERE l.id=? AND ${access.clause} LIMIT 1`,[params.id,...access.params]);
   if (!letters[0]) {
     return user.role === "ROOT_ADMIN"
@@ -61,7 +63,11 @@ export async function GET(_:Request,{params}:{params:{id:string}}) {
     listLetterAttachments(db, user, params.id),
   ]);
   const approval = await reversibleApproval(db, user, letters[0]);
-  const { source_letter_id: sourceLetterId, source_disposition_id: sourceDispositionId, approval_snapshot, ...letter } = letters[0];
+  const { source_letter_id: sourceLetterId, source_disposition_id: sourceDispositionId, approval_snapshot,
+    sheet_revision, sheet_synced_revision, sheet_removed_at, ...letter } = letters[0];
+  const sheetState = sheet_revision == null ? null : letterSheetState({
+    revision: sheet_revision, synced_revision: sheet_synced_revision, removed_at: sheet_removed_at,
+  }, Boolean(process.env.ARU_SHEETS_SERVICE_ACCOUNT_FILE));
   const draftDocument = letter.direction === "INCOMING" ? null : await correspondenceDraft(db, params.id);
   const originalId = letter.active_original_attachment_id ??
     (draftDocument ? null : [...attachments].reverse().find(file => file.attachment_kind === "ORIGINAL")?.id);
@@ -119,7 +125,7 @@ export async function GET(_:Request,{params}:{params:{id:string}}) {
   const assistant = notePeople.find(person => person.id === workflow?.nota_signature_assistant_user_id);
   const drafter = notePeople.find(person => person.id === workflow?.nota_drafter_user_id);
   const canSignNota = nota && canUploadNotaSignature(user, letter, workflow);
-  return NextResponse.json({ok:true,data:{letter,actions,attachments,business,v11,
+  return NextResponse.json({ok:true,data:{letter,actions,attachments,business,v11,sheetState,
     originalId: nota ? nota.source?.id : originalId, approvalId:approval?.id,
     draftDocument: letter.direction === "OUTGOING" ? {
       editable: canEditOutgoingDraft(user, letter), initialLayout: draftDocument?.layout ?? null,

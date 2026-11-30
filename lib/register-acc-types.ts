@@ -1,4 +1,5 @@
 import type { Role } from "@/lib/types";
+import type { LetterSheetState } from "@/lib/letter-sheet-status";
 
 export const REGISTER_ACC_STATUS = "REGISTERED_ACC";
 export const REGISTER_ACC_ROLES: Role[] = ["ROOT_ADMIN", "STAFF", "MANAGER"];
@@ -29,5 +30,5 @@ export type RegisterAccEntry = {
   signed_pdf: RegisterAccAttachment | null;
   generated: boolean;
   external_file_url: string | null;
-  sheets: "SYNCED" | "PENDING" | "UNCONFIGURED";
+  sheets: LetterSheetState;
 };
