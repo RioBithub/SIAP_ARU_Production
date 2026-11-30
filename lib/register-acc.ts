@@ -3,18 +3,18 @@ import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 import { auditLog } from "@/lib/audit";
 import { saveBusinessDocument } from "@/lib/business-document-data";
 import { NOTA_NUMBER_CODES } from "@/lib/correspondence-number-source";
-import { numberSourceSettings } from "@/lib/correspondence-settings";
 import { saveCorrespondencePdf } from "@/lib/correspondence-draft-data";
 import { checkedCorrespondenceLayout, senderTitle, signatureAccountName } from "@/lib/correspondence-layout";
 import { db, withTransaction } from "@/lib/db";
 import { required, str } from "@/lib/http";
+import { letterSpreadsheetId } from "@/lib/letter-sheet-data";
+import { letterSheetState } from "@/lib/letter-sheet-status";
 import { discardUncommittedFiles, insertLetterAttachment, type StoredLetterFile } from "@/lib/letter-uploads";
 import { cancelLedgerForLetter, defaultNotaFormatId, recordRegisteredNumber, reserveLetterNumber } from "@/lib/numbering";
 import { REGISTER_ACC_STATUS, type RegisterAccDirection, type RegisterAccEntry, type RegisterAccSource } from "@/lib/register-acc-types";
 import type { SessionUser } from "@/lib/types";
 import { checkedDate, saveProof } from "@/lib/v11-data";
 import { jakartaDate } from "@/lib/v11-workflow";
-import { normalizeSheetUrl } from "@/lib/google-number-register";
 
 type Queryable = Pick<PoolConnection, "query">;
 
@@ -83,11 +83,6 @@ export function registerAccInput(value: unknown, source: RegisterAccSource, file
     externalFileUrl: source === "EXCEL" ? registerAccFileLink(body.external_file_url) : null,
     business: body.business,
   };
-}
-
-export async function getRegisterAccSpreadsheet(conn: Queryable = db) {
-  const settings = await numberSourceSettings(conn);
-  return settings.sheetUrl ? normalizeSheetUrl(settings.sheetUrl).split("/")[5] : null;
 }
 
 async function registrationFormat(conn: PoolConnection, input: RegisterAccInput) {
@@ -221,10 +216,9 @@ export async function attachRegisterAccPdf(user: SessionUser, id: string, file: 
       staged.push(saved);
       const fileId = await insertLetterAttachment(conn, id, user.id, saved, signed ? "PROCESS" : "ORIGINAL");
       const sql = signed
-        ? "UPDATE siap_register_acc SET signed=1,signed_attachment_id=?,sheet_revision=sheet_revision+1 WHERE letter_id=?"
+        ? "UPDATE siap_register_acc SET signed=1,signed_attachment_id=? WHERE letter_id=?"
         : "UPDATE siap_letters SET active_original_attachment_id=? WHERE id=?";
       await conn.execute(sql, [fileId, id]);
-      if (!signed) await conn.execute("UPDATE siap_register_acc SET sheet_revision=sheet_revision+1 WHERE letter_id=?", [id]);
       await conn.execute("UPDATE siap_letters SET updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=?", [user.id, id]);
       await auditLog({
         user, action: "LETTER_REGISTER_ACC_UPLOAD_PDF", entityType: "LETTER", entityId: id,
@@ -249,7 +243,7 @@ export async function cancelRegisterAcc(user: SessionUser, id: string, request: 
     if (!entry) throw new RegisterAccError("Surat register tidak ditemukan.", 404);
     if (entry.cancelled_at) return;
     await conn.execute(
-      "UPDATE siap_register_acc SET cancelled_at=UTC_TIMESTAMP(6),cancelled_by=?,sheet_revision=sheet_revision+1 WHERE letter_id=?",
+      "UPDATE siap_register_acc SET cancelled_at=UTC_TIMESTAMP(6),cancelled_by=? WHERE letter_id=?",
       [user.id, id],
     );
     await cancelLedgerForLetter(id, "Dibatalkan melalui Register ACC.", conn);
@@ -264,11 +258,11 @@ export async function cancelRegisterAcc(user: SessionUser, id: string, request: 
 type RegisterRow = RowDataPacket & Omit<RegisterAccEntry, "signed" | "cancelled" | "draft_pdf" | "signed_pdf" | "generated" | "sheets"> & {
   signed: number; draft_id: string | null; draft_name: string | null; signed_id: string | null; signed_name: string | null;
   cancelled: number;
-  generated: number; sheet_revision: number; sheet_synced_revision: number; sheet_spreadsheet_id: string | null;
+  generated: number; revision: number | null; synced_revision: number | null; removed_at: Date | null;
 };
 
 export async function listRegisterAcc(user: SessionUser, options: { id?: string; query?: string; limit: number }) {
-  const sheetId = await getRegisterAccSpreadsheet();
+  const configured = Boolean(process.env.ARU_SHEETS_SERVICE_ACCOUNT_FILE && await letterSpreadsheetId());
   const q = (options.query ?? "").trim().slice(0, 100);
   const like = "%" + q + "%";
   const [rows] = await db.query<RegisterRow[]>(
@@ -277,27 +271,28 @@ export async function listRegisterAcc(user: SessionUser, options: { id?: string;
        u.name creator,r.source,r.signed,a.id draft_id,a.original_name draft_name,s.id signed_id,s.original_name signed_name,
        r.cancelled_at IS NOT NULL cancelled,
        (d.generated_attachment_id=a.id AND a.id IS NOT NULL) generated,l.legacy_file_url external_file_url,
-       r.sheet_revision,r.sheet_synced_revision,r.sheet_spreadsheet_id
+       q.revision,q.synced_revision,q.removed_at
      FROM siap_register_acc r JOIN siap_letters l ON l.id=r.letter_id
      JOIN siap_users u ON u.id=l.created_by JOIN siap_number_formats f ON f.id=l.number_format_id
      LEFT JOIN siap_document_types t ON t.code=l.document_type AND t.direction=l.direction
      LEFT JOIN siap_attachments a ON a.id=l.active_original_attachment_id AND a.letter_id=l.id
      LEFT JOIN siap_attachments s ON s.id=r.signed_attachment_id AND s.letter_id=l.id
      LEFT JOIN siap_correspondence_drafts d ON d.letter_id=l.id
+     LEFT JOIN siap_letter_sheet_sync q ON q.letter_id=l.id
      WHERE l.deleted_at IS NULL AND (l.created_by=? OR ?='ROOT_ADMIN')
        AND (? IS NULL OR l.id=?) AND (?='' OR l.letter_number LIKE ? OR l.subject LIKE ? OR l.recipient LIKE ?)
      ORDER BY l.letter_date DESC,l.created_at DESC,l.id LIMIT ?`,
     [user.id, user.role, options.id ?? null, options.id ?? null, q, like, like, like, options.limit],
   );
   return rows.map((row): RegisterAccEntry => {
-    const { draft_id, draft_name, signed_id, signed_name, sheet_revision, sheet_synced_revision, sheet_spreadsheet_id, ...data } = row;
+    const { draft_id, draft_name, signed_id, signed_name, revision, synced_revision, removed_at, ...data } = row;
     return {
       ...data,
       signed: Boolean(row.signed), cancelled: Boolean(row.cancelled), generated: Boolean(row.generated),
       draft_pdf: draft_id && draft_name ? { id: draft_id, name: draft_name } : null,
       signed_pdf: signed_id && signed_name ? { id: signed_id, name: signed_name } : null,
       external_file_url: registerAccFileLink(data.external_file_url),
-      sheets: !sheetId ? "UNCONFIGURED" : sheet_spreadsheet_id === sheetId && sheet_revision === sheet_synced_revision ? "SYNCED" : "PENDING",
+      sheets: letterSheetState({ revision, synced_revision, removed_at }, configured),
     };
   });
 }

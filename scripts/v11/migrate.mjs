@@ -32,6 +32,7 @@ try {
   await connection.query(await readFile("database/migrations/2026-11-18-letter-purge.sql", "utf8"));
   await connection.query(await readFile("database/migrations/2026-11-30-register-acc.sql", "utf8"));
   await connection.query(await readFile("database/migrations/2026-11-30-secretariat-access.sql", "utf8"));
+  await connection.query(await readFile("database/migrations/2026-11-30-letter-sheet-sync.sql", "utf8"));
   console.log("Migrasi notifikasi, Sandbox lampiran, persyaratan pembayaran, dan pergantian akun staging selesai.");
 } finally {
   await connection.end();

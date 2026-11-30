@@ -14,6 +14,7 @@ import PaymentDocumentsPanel from "@/components/PaymentDocumentsPanel";
 import ConfidentialityBadge from "@/components/ConfidentialityBadge";
 import AttachmentActions from "@/components/AttachmentActions";
 import LetterHistory from "@/components/LetterHistory";
+import LetterSheetAction, { LetterSheetBadge } from "@/components/LetterSheetAction";
 import SearchableSelect from "@/components/SearchableSelect";
 import { formatWorkflowTime } from "@/lib/workflow-time";
 import AttachmentSandbox from "@/components/AttachmentSandbox";
@@ -1052,8 +1053,13 @@ export default function LettersClient({direction,user,secretariatWorkspace=false
             {detail.notaRouting?.drafter&&<div className="kpi-row"><span>Staff penyusun</span><b>{detail.notaRouting.drafter.name}</b></div>}
             <div className="kpi-row"><span>Dibuat oleh</span><b>{detail.letter.creator_name} · {formatWorkflowTime(detail.letter.created_at)}</b></div>
             <div className="kpi-row"><span>Terakhir diperbarui</span><b>{formatWorkflowTime(detail.letter.updated_at)}</b></div>
+            {detail.sheetState&&<div className="kpi-row"><span>Google Sheets</span><LetterSheetBadge state={detail.sheetState}/></div>}
             {direction==="OUTGOING"&&detail.letter.legacy_sheet_name&&<div className="kpi-row"><span>Sumber Historis</span><b>{detail.letter.legacy_sheet_name} • baris {detail.letter.legacy_row_no}</b></div>}
           </div>
+          {isRoot&&detail.sheetState&&<div className="attachment-actions" style={{marginTop:9}}>
+            <LetterSheetAction key={detail.letter.id} id={detail.letter.id} state={detail.sheetState}
+              onChanged={()=>refreshDetail(detail.letter.id)}/>
+          </div>}
           {direction==="OUTGOING"&&detail.letter.legacy_number_conflict===1&&<div className="notice" style={{marginTop:13}}><b>Nomor historis dipertahankan apa adanya.</b> Slot ini terdeteksi duplikat/tidak standar pada workbook lama, sehingga tidak dipakai untuk menggeser penomoran otomatis baru.</div>}
           {direction==="OUTGOING"&&detail.letter.legacy_file_url&&<div className="card" style={{boxShadow:"none",marginTop:13}}><div className="card-body"><b>Referensi File Lama</b><p className="muted" style={{marginTop:4}}>Nilai dari kolom Link File pada workbook lama.</p>{/^https?:\/\//i.test(String(detail.letter.legacy_file_url))?<a className="btn btn-secondary" href={String(detail.letter.legacy_file_url)} target="_blank" rel="noreferrer">Buka Link Lama ↗</a>:<div className="notice" style={{marginTop:8}}>{String(detail.letter.legacy_file_url)}</div>}</div></div>}
           {direction==="OUTGOING"&&detail.letter.status==="READY_TO_ISSUE"&&<div className="success" style={{marginTop:13}}><b>ACC final selesai.</b> {detail.letter.uses_secretariat?"Sekretariat memfinalisasi nomor dan menyiapkan tanda tangan.":"Penyusun dapat menerbitkan surat dari detail ini."}</div>}

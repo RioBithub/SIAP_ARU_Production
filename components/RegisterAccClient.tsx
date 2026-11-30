@@ -6,6 +6,7 @@ import AttachmentActions from "@/components/AttachmentActions";
 import BusinessDocumentFields from "@/components/BusinessDocumentFields";
 import CorrespondenceLayoutFields from "@/components/CorrespondenceLayoutFields";
 import Modal from "@/components/Modal";
+import LetterSheetAction, { LetterSheetBadge } from "@/components/LetterSheetAction";
 import { isBusinessDocument } from "@/lib/business-documents";
 import { emptyCorrespondenceLayout, type SignatureAccount } from "@/lib/correspondence-layout";
 import { NOTA_NUMBER_CODES } from "@/lib/correspondence-number-source";
@@ -42,11 +43,6 @@ function SignBadge({ signed }: { signed: boolean }) {
 
 function RegisterBadge({ cancelled }: { cancelled: boolean }) {
   return <span className={cancelled ? "badge red" : "badge blue"}>{cancelled ? "Dibatalkan" : "Terdaftar"}</span>;
-}
-
-function SheetBadge({ state }: { state: RegisterAccEntry["sheets"] }) {
-  if (state === "SYNCED") return <span className="badge green">Tersinkron</span>;
-  return <span className="badge gray">{state === "PENDING" ? "Menunggu sinkron" : "Belum terhubung"}</span>;
 }
 
 export default function RegisterAccClient({ user }: { user: SessionUser }) {
@@ -319,7 +315,7 @@ export default function RegisterAccClient({ user }: { user: SessionUser }) {
             <td className={styles.subject}><button type="button" className={styles.textButton} onClick={() => void openEntry(row.id)}>{row.subject}</button>
               <small className="muted">{row.letter_number} · {row.document_type_name}</small></td>
             <td className="nowrap">{dateLabel(row.letter_date)}</td>
-            <td>{row.recipient}</td><td><RegisterBadge cancelled={row.cancelled}/></td><td><SignBadge signed={row.signed}/></td><td><SheetBadge state={row.sheets}/></td>
+            <td>{row.recipient}</td><td><RegisterBadge cancelled={row.cancelled}/></td><td><SignBadge signed={row.signed}/></td><td><LetterSheetBadge state={row.sheets}/></td>
             <td><button type="button" className="btn btn-secondary nowrap" onClick={() => void openEntry(row.id)}>Buka</button></td>
           </tr>)}
           {!rows.length && <tr><td colSpan={7} className={styles.empty}>{loading ? "Memuat register…" : appliedQuery ? "Surat yang dicari belum ditemukan." : "Belum ada surat terdaftar."}</td></tr>}
@@ -409,7 +405,7 @@ export default function RegisterAccClient({ user }: { user: SessionUser }) {
     {selected && <Modal title={selected.letter_number} subtitle={selected.document_type_name + " · " + dateLabel(selected.letter_date)}
       onClose={() => { if (!busy) setSelected(null); }}>
       <div className={styles.detail}>
-        <div className={styles.actions}><RegisterBadge cancelled={selected.cancelled}/><SignBadge signed={selected.signed}/><SheetBadge state={selected.sheets}/></div>
+        <div className={styles.actions}><RegisterBadge cancelled={selected.cancelled}/><SignBadge signed={selected.signed}/><LetterSheetBadge state={selected.sheets}/></div>
         <h4>{selected.subject}</h4>
         <dl className={styles.meta}><dt>Tujuan</dt><dd>{selected.recipient}</dd><dt>Dicatat oleh</dt><dd>{selected.creator}</dd><dt>Sifat</dt><dd>{selected.confidentiality}</dd></dl>
         {selected.summary && <p className={styles.body}>{selected.summary}</p>}
@@ -426,9 +422,11 @@ export default function RegisterAccClient({ user }: { user: SessionUser }) {
           </select></label>
           <div className={styles.formActions}><button className="btn btn-primary" disabled={busy}>{busy ? "Menyimpan…" : "Simpan PDF"}</button></div>
         </form>}
-        {!selected.cancelled && <div className={styles.actions}>
-          <button type="button" className="btn btn-danger" disabled={busy} onClick={() => void cancelEntry()}>Batalkan surat</button>
-        </div>}
+        <div className={styles.actions}>
+          {!selected.cancelled && <button type="button" className="btn btn-danger" disabled={busy} onClick={() => void cancelEntry()}>Batalkan surat</button>}
+          {user.role === "ROOT_ADMIN" && <LetterSheetAction key={selected.id} id={selected.id} state={selected.sheets}
+            onChanged={async () => { await load(appliedQuery); await openEntry(selected.id); }}/>}
+        </div>
         {modalError && <p className="error" role="alert">{modalError}</p>}
       </div>
     </Modal>}

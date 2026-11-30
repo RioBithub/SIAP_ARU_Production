@@ -37,6 +37,7 @@ await conn.query(fs.readFileSync(path.resolve("database/migrations/2026-11-18-pe
 await conn.query(fs.readFileSync(path.resolve("database/migrations/2026-11-18-letter-purge.sql"), "utf8"));
 await conn.query(fs.readFileSync(path.resolve("database/migrations/2026-11-30-register-acc.sql"), "utf8"));
 await conn.query(fs.readFileSync(path.resolve("database/migrations/2026-11-30-secretariat-access.sql"), "utf8"));
+await conn.query(fs.readFileSync(path.resolve("database/migrations/2026-11-30-letter-sheet-sync.sql"), "utf8"));
 
 // v1.6.1 Finance: YTD modes, daily adjustment ledger, publish/period control.
 const financeV161Migration = fs.readFileSync(path.resolve("database/migration_v1.6_to_v1.6.1_finance_daily_ytd_adjustments.sql"), "utf8");

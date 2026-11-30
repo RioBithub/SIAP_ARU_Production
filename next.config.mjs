@@ -9,7 +9,7 @@ const nextConfig = {
   poweredByHeader: false,
   compress: true,
   output: "standalone",
-  experimental: { serverActions: { bodySizeLimit: "12mb" } },
+  experimental: { instrumentationHook: true, serverActions: { bodySizeLimit: "12mb" } },
   async headers() {
     return [{ source: "/(.*)", headers: securityHeaders }];
   }
