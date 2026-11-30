@@ -25,6 +25,7 @@ import { activeTasks, checkedDate, invoiceVerified, officialManager, receiptFiel
   takeFile, v11Letter } from "@/lib/v11-data";
 import { DELIVERY_METHODS, jakartaDate } from "@/lib/v11-workflow";
 import { requireInvoicePaid } from "@/lib/v11-finance";
+import { REGISTER_ACC_STATUS } from "@/lib/register-acc-types";
 import { mekariMode, MEKARI_PILOT_JOB_MODE } from "@/lib/mekari-sign";
 
 export const runtime="nodejs";
@@ -124,6 +125,7 @@ export async function POST(request:Request,{params}:{params:{id:string}}) {
       const letter=rows[0];
       if(!letter)
         return null;
+      if (letter.status === REGISTER_ACC_STATUS) throw new Error("Surat ini dikelola melalui Register ACC.");
 
       const workflow = await v11Letter(params.id, conn);
       const status=String(letter.status);

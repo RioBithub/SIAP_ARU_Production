@@ -7,6 +7,7 @@ import { ROLE_LABELS } from "@/lib/types";
 import WorkflowNotifications from "@/components/WorkflowNotifications";
 import AccountProfileDialog from "@/components/AccountProfileDialog";
 import AccountSwitcher, { ACCOUNT_SWITCH_EVENT, RestoreAccountButton } from "@/components/AccountSwitcher";
+import { REGISTER_ACC_PATH, REGISTER_ACC_ROLES } from "@/lib/register-acc-types";
 
 type Item = { href:string; label:string; icon:string; roles?:string[] };
 
@@ -43,6 +44,7 @@ export default function AppShell({ user, rootName, targetId, children }: {
       {href:"/letters/incoming",label:"Surat Masuk",icon:"✉"},
       {href:"/letters/internal",label:"Nota Dinas",icon:"↥"},
       {href:"/letters/outgoing",label:"Surat Keluar",icon:"⇢"},
+      {href:REGISTER_ACC_PATH,label:"Register ACC",icon:"▤",roles:REGISTER_ACC_ROLES},
       {href:"/dispositions",label:"Disposisi",icon:"↗"},
       {href:"/archive",label:"Arsip Dokumen",icon:"▰"},
     ]},

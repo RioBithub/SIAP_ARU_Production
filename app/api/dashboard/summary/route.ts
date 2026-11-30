@@ -23,7 +23,7 @@ export async function GET() {
       SUM(status IN ('DISPOSED','IN_PROGRESS')) AS in_progress,
       SUM(status IN ('COMPLETED','APPROVED','ISSUED')) AS completed
      FROM siap_letters
-     WHERE deleted_at IS NULL AND MONTH(letter_date)=MONTH(CURDATE()) AND YEAR(letter_date)=YEAR(CURDATE())`
+     WHERE deleted_at IS NULL AND status<>'REGISTERED_ACC' AND MONTH(letter_date)=MONTH(CURDATE()) AND YEAR(letter_date)=YEAR(CURDATE())`
   );
 
   const [dispRows] = await db.query<RowDataPacket[]>(

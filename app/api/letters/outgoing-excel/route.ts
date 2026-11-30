@@ -60,7 +60,7 @@ export async function GET(request:Request){
 
   const access = letterAccess(user);
   const where=[`((l.direction='OUTGOING' AND l.document_type IN (${SHEETS.map(()=>"?").join(",")}))
-    OR (l.direction='INTERNAL' AND l.document_type='NOTA_DINAS' AND l.letter_number IS NOT NULL))`, access.clause];
+    OR (l.direction='INTERNAL' AND l.document_type='NOTA_DINAS' AND l.letter_number IS NOT NULL))`, "l.status<>'REGISTERED_ACC'", access.clause];
   const params=[...SHEETS.map(x=>x.documentType), ...access.params];
   const [rows]=await db.query<RowDataPacket[]>(
     `SELECT l.*,u.name creator_name,nf.code format_code,nl.seq_base,nl.variant

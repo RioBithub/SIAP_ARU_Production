@@ -6,6 +6,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { withTransaction } from "@/lib/db";
 import { required } from "@/lib/http";
 import { permanentlyDeleteLetter, retryPurgeFiles } from "@/lib/letter-purge";
+import { REGISTER_ACC_STATUS } from "@/lib/register-acc-types";
 
 export async function POST(request: Request, { params }: { params: { id: string } }) {
   const user = await getCurrentUser();
@@ -32,6 +33,7 @@ export async function POST(request: Request, { params }: { params: { id: string 
         "SELECT id,status,deleted_at,deletion_reason FROM siap_letters WHERE id=? FOR UPDATE", [params.id],
       );
       if (!letter) return 404;
+      if (letter.status === REGISTER_ACC_STATUS) return 409;
       if (Boolean(letter.deleted_at) === trash) return 200;
       await conn.execute(
         `UPDATE siap_letters SET deleted_at=${trash ? "UTC_TIMESTAMP()" : "NULL"},
@@ -42,7 +44,9 @@ export async function POST(request: Request, { params }: { params: { id: string 
         entityId: letter.id, metadata: { reason, status: letter.status, priorReason: letter.deletion_reason }, request }, conn);
       return 200;
     });
-    return NextResponse.json({ ok: status === 200, error: status === 404 ? "Surat tidak ditemukan." : undefined }, { status });
+    return NextResponse.json({ ok: status === 200,
+      error: status === 404 ? "Surat tidak ditemukan." : status === 409 ? "Surat ini dikelola melalui Register ACC." : undefined,
+    }, { status });
   } catch (error) {
     if (error instanceof Error && "code" in error) {
       const blocked = error.code === "ER_ROW_IS_REFERENCED_2" || error.code === "ER_ROW_IS_REFERENCED";

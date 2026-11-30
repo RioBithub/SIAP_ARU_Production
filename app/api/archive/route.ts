@@ -20,7 +20,7 @@ export async function GET(request:Request){
      JOIN siap_letters l ON l.id=a.letter_id
      LEFT JOIN siap_dispositions d ON d.id=a.disposition_id
      ${paymentAttachmentJoins}
-     WHERE (?='' OR a.original_name LIKE ? OR l.subject LIKE ? OR COALESCE(l.letter_number,l.external_number,'') LIKE ?)
+     WHERE l.status<>'REGISTERED_ACC' AND (?='' OR a.original_name LIKE ? OR l.subject LIKE ? OR COALESCE(l.letter_number,l.external_number,'') LIKE ?)
      AND ((a.disposition_id IS NULL AND ${access.clause})
        OR (d.id IS NOT NULL AND ${disposition.clause}))
      ORDER BY a.created_at DESC LIMIT 500`,params);

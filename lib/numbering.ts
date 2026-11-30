@@ -14,6 +14,18 @@ function isNotaSeries(code: string) {
   return NOTA_NUMBER_CODES.some(candidate => candidate === code);
 }
 
+async function lockedNumberFormat(conn: PoolConnection, formatId: string, documentType: string) {
+  const [[format]] = await conn.query<(RowDataPacket & Format)[]>(
+    "SELECT code,pattern,document_type,sequence_start FROM siap_number_formats WHERE id=? AND is_active=1 LIMIT 1 FOR UPDATE",
+    [formatId],
+  );
+  if (!format) throw new Error("Format nomor surat tidak ditemukan / tidak aktif.");
+  if (documentType === "NOTA_DINAS"
+    ? !isNotaSeries(format.code) || !REGISTER_SHEETS.some(sheet => sheet.formatCode === format.code && sheet.documentType === format.document_type)
+    : format.document_type !== documentType) throw new Error("Format nomor tidak sesuai dengan jenis dokumen.");
+  return format;
+}
+
 export async function defaultNotaFormatId(conn: Queryable = db) {
   const [[format]] = await conn.query<RowDataPacket[]>(
     `SELECT id FROM siap_number_formats WHERE is_active=1 AND (
@@ -151,15 +163,7 @@ export async function reserveLetterNumber(params: {
   const year = Number(letterDate.slice(0, 4));
 
   // Serialize generation inside the current transaction for this format.
-  const [formats] = await conn.query<(RowDataPacket & Format)[]>(
-    "SELECT code,pattern,document_type,sequence_start FROM siap_number_formats WHERE id=? AND is_active=1 LIMIT 1 FOR UPDATE",
-    [formatId]
-  );
-  const format = formats[0];
-  if (!format) throw new Error("Format nomor surat tidak ditemukan / tidak aktif.");
-  if (documentType === "NOTA_DINAS"
-    ? !isNotaSeries(format.code) || !REGISTER_SHEETS.some(sheet => sheet.formatCode === format.code && sheet.documentType === format.document_type)
-    : format.document_type !== documentType) throw new Error("Format nomor tidak sesuai dengan jenis dokumen.");
+  const format = await lockedNumberFormat(conn, formatId, documentType);
 
   const [rows] = await conn.query<(RowDataPacket & RegisterNumber)[]>(
     `SELECT seq_base,variant,DATE_FORMAT(letter_date,'%Y-%m-%d') AS letter_date
@@ -181,6 +185,40 @@ export async function reserveLetterNumber(params: {
     [ledgerId, formatId, letterId, year, letterDate, seqBase, variant, rendered, userId]
   );
   return { ledgerId, ...plan };
+}
+
+export async function recordRegisteredNumber(conn: PoolConnection, input: {
+  formatId: string; letterId: string; letterDate: string; userId: string; documentType: string; number: string;
+}) {
+  const { formatId, letterId, letterDate, userId, documentType, number } = input;
+  const format = await lockedNumberFormat(conn, formatId, documentType);
+  const [[existing]] = await conn.query<RowDataPacket[]>(
+    "SELECT id FROM siap_letters WHERE letter_number=? AND id<>? LIMIT 1", [number, letterId],
+  );
+  if (existing) return false;
+
+  const marker = "79480562031";
+  const normalize = (value: string) => value.replace(/\s+/g, "").toUpperCase();
+  const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const template = normalize(renderPattern(format.pattern, Number(marker), 0, letterDate, documentType));
+  const segments = template.split(marker);
+  const pattern = segments.map(escape).join("(\\d+(?:[.,]\\d+)?)");
+  const matches = new RegExp("^" + pattern + "$").exec(normalize(number));
+  const slot = matches && matches.slice(1).every(part => part === matches[1]) ? parseRegisterSlot(matches[1] ?? "") : null;
+  if (slot) {
+    const [reserved] = await conn.query<RowDataPacket[]>(
+      "SELECT id FROM siap_number_ledger WHERE format_id=? AND number_year=? AND seq_base=? AND variant=?",
+      [formatId, Number(letterDate.slice(0, 4)), slot.base, slot.variant],
+    );
+    if (reserved.length) return false;
+    await conn.execute(
+      `INSERT INTO siap_number_ledger
+       (id,format_id,letter_id,number_year,letter_date,seq_base,variant,rendered_number,status,created_by)
+       VALUES (?,?,?,?,?,?,?,?, 'ISSUED', ?)`,
+      [crypto.randomUUID(), formatId, letterId, Number(letterDate.slice(0, 4)), letterDate, slot.base, slot.variant, number, userId],
+    );
+  }
+  return true;
 }
 
 export async function cancelLedgerForLetter(letterId: string, reason: string, conn: Pick<PoolConnection, "execute"> = db) {
