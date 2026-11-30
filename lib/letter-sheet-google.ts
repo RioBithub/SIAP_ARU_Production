@@ -12,8 +12,8 @@ export type LetterSheetRow = {
   id: string; documentType: string; number: string; base: number | null; variant: number; date: string;
   userInput: string; recipient: string; subject: string; link: string; status: string; signature: string; fromExcel: boolean;
 };
-type Tab = { title: string; sheetId: number; gridProperties: { rowCount: number; columnCount: number } };
-type Metadata = { metadataId: number; metadataValue: string; location: { dimensionRange?: { sheetId: number; startIndex: number } } };
+type Tab = { title: string; sheetId?: number; gridProperties: { rowCount: number; columnCount: number } };
+type Metadata = { metadataId: number; metadataValue: string; location: { dimensionRange?: { sheetId?: number; startIndex: number } } };
 type Lookup = { developerMetadataLookup: { metadataId?: number; metadataKey: string; metadataValue?: string; visibility: "PROJECT" } };
 
 const lookup = (value: { metadataId: number } | { metadataValue: string }): Lookup => ({
@@ -94,7 +94,7 @@ export async function syncLetterSheetRows(book: string, rows: LetterSheetRow[], 
   const { sheets: tabs = [] } = await sheets<{ sheets?: { properties: Tab }[] }>(book,
     "?fields=sheets(properties(sheetId,title,gridProperties(rowCount,columnCount)))");
   const targets = Array.from(new Set(rows.map(row => target(row.documentType).title)));
-  const usedIds = new Set(tabs.map(tab => tab.properties.sheetId));
+  const usedIds = new Set(tabs.map(tab => tab.properties.sheetId ?? 0));
   const ranges = new URLSearchParams({ valueRenderOption: "UNFORMATTED_VALUE" });
   const existingTitles = targets.filter(title => tabs.some(tab => tab.properties.title === title));
   for (const title of existingTitles) ranges.append("ranges", rangeFor(title, "A4:I"));
@@ -110,7 +110,7 @@ export async function syncLetterSheetRows(book: string, rows: LetterSheetRow[], 
     const config = target(group[0].documentType);
     const existing = tabs.find(tab => tab.properties.title === title)?.properties;
     if (config.old && !existing) throw new Error(`Tab ${title} tidak ditemukan di Form Persuratan ARU.`);
-    let sheetId = existing?.sheetId;
+    let sheetId = existing ? existing.sheetId ?? 0 : undefined;
     if (sheetId === undefined) {
       sheetId = randomInt(1, 2_147_483_647);
       while (usedIds.has(sheetId)) sheetId = randomInt(1, 2_147_483_647);
@@ -151,7 +151,8 @@ export async function syncLetterSheetRows(book: string, rows: LetterSheetRow[], 
     for (const row of group) {
       const values = rowValues(row);
       const matches = metadata.filter(found => found.metadataValue === row.id);
-      const current = matches.find(found => found.location.dimensionRange?.sheetId === sheetId);
+      // The Sheets API can omit the sheet ID on a row location when the ID is zero.
+      const current = matches.find(found => (found.location.dimensionRange?.sheetId ?? 0) === sheetId);
       wrongTab.push(...matches.filter(found => found.metadataId !== current?.metadataId));
       if (current) updates.push({ dataFilter: lookup({ metadataId: current.metadataId }), values: [[null, ...values]] });
       else if (!existingRows.slice(1).some(previous => matchesExisting(row, previous, values[0]))) newRows.push({ id: row.id, values });
