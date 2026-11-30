@@ -24,6 +24,7 @@ Jalankan dari sesi operator VPS yang mengelola PM2 `siap-aru`. Langkah ini untuk
     database/migrations/2026-11-23-v11-correspondence-word.sql
     database/migrations/2026-11-23-bank-account-lock-mandiri.sql
     database/migrations/2026-11-23-bank-details-profile.sql
+    database/migrations/2026-11-30-bank-account-trash.sql
   )
   for migration in "${migrations[@]}"; do
     git cat-file -e "$target:$migration"
@@ -133,6 +134,8 @@ Google Sheets digunakan dalam mode baca. Jika petugas juga mengambil nomor baru 
 Di **Perbankan → Impor Rekening Koran**, pilih **BRI** untuk PDF IBBIZ atau **Mandiri** untuk PDF Account Statement. Pilih rekening tujuan atau biarkan nomor rekening dideteksi dari PDF. Setelah berhasil, **Lihat periode yang diimpor** membuka rekening dan periode tertera di PDF. PDF asli tersedia di **Dokumen Bank**. Pada format Mandiri yang didukung, validasi mencocokkan jumlah transaksi, total debit dan kredit, serta saldo tiap baris dengan ringkasan. Impor berhenti ketika pemeriksaan tidak cocok.
 
 Root Admin memilih rekening di **Rekening Koran** lalu klik **Kunci untuk Finance** atau **Buka Kunci Finance**. Ketika terkunci, Finance dapat melihat dan mengunduh laporan. Perubahan data rekening, transaksi, saldo, impor, pembatalan impor, dan dokumen bank diblokir untuk Finance. Audit Log mencatat `BANK_ACCOUNT_LOCK` dan `BANK_ACCOUNT_UNLOCK`. Rekening yang ada mulai dalam keadaan dapat diedit oleh Finance hingga dikunci oleh Root Admin.
+
+Root Admin dapat membuka **Data Rekening → Pindah ke Sampah** di Rekening Koran. Tombol **Kelola rekening** di Rincian Rekening Koran membuka pengaturan rekening yang sedang ditampilkan. Rekening keluar dari daftar aktif, sementara mutasi, dokumen, riwayat impor, dan kunci Finance tersimpan. Buka **Sampah Rekening → Pulihkan** untuk mengaktifkannya kembali. Audit Log mencatat `BANK_ACCOUNT_TRASH` dan `BANK_ACCOUNT_RESTORE`.
 
 ### Rincian Rekening Koran dan profil pengguna
 

@@ -43,6 +43,7 @@ await conn.query(financeV161Migration);
 // v1.7.0 Finance: bank accounts, bank transaction ledger, and printable bank statement.
 const bankStatementV170Migration = fs.readFileSync(path.resolve("database/migration_v1.6.9_to_v1.7.0_bank_statement.sql"), "utf8");
 await conn.query(bankStatementV170Migration);
+await conn.query(fs.readFileSync(path.resolve("database/migrations/2026-11-30-bank-account-trash.sql"), "utf8"));
 
 // Numbering v1.4 migration: per-format starting number and per-format rendered uniqueness.
 const [seqStartColumn] = await conn.query(

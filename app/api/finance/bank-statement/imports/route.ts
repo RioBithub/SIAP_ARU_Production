@@ -28,7 +28,7 @@ export async function GET(request:Request){
               b.parse_warnings_json,b.status,b.created_at,b.corrected_at,b.undone_at,b.undo_reason,
               creator.name creator_name,corrector.name corrected_by_name,undoer.name undone_by_name
        FROM siap_bank_import_batches b
-       JOIN siap_bank_accounts a ON a.id=b.bank_account_id
+       JOIN siap_bank_accounts a ON a.id=b.bank_account_id AND a.trashed_at IS NULL
        JOIN siap_users creator ON creator.id=b.created_by
        LEFT JOIN siap_users corrector ON corrector.id=b.corrected_by
        LEFT JOIN siap_users undoer ON undoer.id=b.undone_by
