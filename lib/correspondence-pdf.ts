@@ -3,7 +3,7 @@ import path from "node:path";
 import fontkit from "@pdf-lib/fontkit";
 import { PDFDocument, PageSizes, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
 import { type DraftSignatureSlot, type SignatureLine, SIGNATURE_POSITIONS } from "@/lib/correspondence-layout";
-import { ARU_BODY_WIDTH as width, ARU_FONT_SIZE as size, ARU_FOOTER, ARU_LETTERHEAD, ARU_LINE_HEIGHT as leading, ARU_PAGE,
+import { ARU_BODY_WIDTH as width, ARU_FONT_SIZE as size, ARU_FOOTER, ARU_LETTERHEAD, ARU_LINE_HEIGHT as leading, ARU_PAGE, ARU_SIGNATURE_SPACE,
   correspondenceColumnWidths, correspondenceContent, correspondenceLogoPath, type CorrespondenceDocumentInput } from "@/lib/correspondence-document";
 
 const [pageWidth, pageHeight] = PageSizes.A4;
@@ -170,12 +170,14 @@ class CorrespondencePdf {
 
   signatures(rows: SignatureLine[][]) {
     const columnWidth = width / SIGNATURE_POSITIONS.length;
+    const nameOffset = ARU_SIGNATURE_SPACE + size;
+    const boxInset = 5;
     for (const [index, row] of rows.entries()) {
       const lines = row.map(person => ({
         person, name: this.wrap(person.name, columnWidth - 12, this.bold),
         title: person.title ? this.wrap(person.title, columnWidth - 12, this.font) : [],
       }));
-      const rowHeight = 63 + leading * Math.max(...lines.map(line => line.name.length + line.title.length));
+      const rowHeight = nameOffset + 8 + leading * Math.max(...lines.map(line => line.name.length + line.title.length));
       this.reserve(rowHeight + (index === 0 ? 24 : 0));
       if (index === 0) this.paragraph("PT Aru Raharja", { space: 0 });
       const top = this.y;
@@ -186,11 +188,11 @@ class CorrespondencePdf {
         this.slots.push({ name: person.name, annotation: {
           type_of: "signature", page: this.doc.getPageCount(),
           canvas_width: Math.round(pageWidth), canvas_height: Math.round(pageHeight),
-          position_x: x, position_y: Math.round(pageHeight - top + 5),
-          element_width: Math.floor(columnWidth - 15), element_height: 41,
+          position_x: x, position_y: Math.round(pageHeight - top + boxInset),
+          element_width: Math.floor(columnWidth - 15), element_height: ARU_SIGNATURE_SPACE - 2 * boxInset,
         } });
-        entry.name.forEach((text, i) => this.text(text, x, top - 55 - i * leading, this.bold));
-        entry.title.forEach((text, i) => this.text(text, x, top - 55 - (i + entry.name.length) * leading));
+        entry.name.forEach((text, i) => this.text(text, x, top - nameOffset - i * leading, this.bold));
+        entry.title.forEach((text, i) => this.text(text, x, top - nameOffset - (i + entry.name.length) * leading));
       }
       this.y -= rowHeight;
     }

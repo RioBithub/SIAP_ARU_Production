@@ -11,8 +11,8 @@ import { canEditNotaDocument, canUploadNotaSignature, isNotaDraft, notaAuthorId,
   notaDocument, requiresNotaProof, saveNotaSource } from "@/lib/nota-document";
 import { uploadedOutgoingSignatureMethod } from "@/lib/outgoing-signature";
 import { activeNotaAccount, listNotaRecipients, notaPartyLabel } from "@/lib/nota-routing";
-import { checkedCorrespondenceLayout } from "@/lib/correspondence-layout";
-import { correspondenceDraft, saveCorrespondencePdf, senderTitle } from "@/lib/correspondence-draft-data";
+import { checkedCorrespondenceLayout, senderTitle, signatureAccountName } from "@/lib/correspondence-layout";
+import { correspondenceDraft, saveCorrespondencePdf } from "@/lib/correspondence-draft-data";
 import { defaultNotaFormatId, reserveLetterNumber } from "@/lib/numbering";
 import { readStoredFile } from "@/lib/upload";
 import { proofMimeType, saveProof, takeFile, v11Letter } from "@/lib/v11-data";
@@ -78,7 +78,7 @@ export async function POST(request: Request, { params }: { params: { id: string 
           : checkedCorrespondenceLayout(body.document_layout);
         const file = await saveCorrespondencePdf(conn, {
           id: params.id, userId: user.id, direction: "INTERNAL", number, date: dates.date,
-          author: author.name, authorTitle: senderTitle(author),
+          author: author.name, authorTitle: senderTitle(author), authorSignatureName: signatureAccountName(author),
           recipient: [letter.recipient, ...(await listNotaRecipients(conn, params.id)).map(notaPartyLabel)].filter(Boolean).join("\n"),
           subject: letter.subject, body: letter.summary ?? "", layout,
           confidentiality: letter.confidentiality, reference: origin?.subject,

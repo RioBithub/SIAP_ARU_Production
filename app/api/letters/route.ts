@@ -17,8 +17,8 @@ import { canHandleSecretariat, canRequestNotaDraft, isNotaDirector,
 import { discardUncommittedFiles, insertLetterAttachment, type StoredLetterFile } from "@/lib/letter-uploads";
 import { saveUpload } from "@/lib/upload";
 import { saveNotaSource } from "@/lib/nota-document";
-import { checkedCorrespondenceLayout } from "@/lib/correspondence-layout";
-import { saveCorrespondencePdf, senderTitle } from "@/lib/correspondence-draft-data";
+import { checkedCorrespondenceLayout, senderTitle, signatureAccountName } from "@/lib/correspondence-layout";
+import { saveCorrespondencePdf } from "@/lib/correspondence-draft-data";
 import { activeNotaAccount, notaPartyLabel, notaPrimaryTarget, notaReplyRecipient,
   saveNotaRecipients, validateNotaRecipients } from "@/lib/nota-routing";
 import { checkedDate, invoiceKey, officialManager, persekotChecklist, receiptFields,
@@ -331,7 +331,8 @@ export async function POST(request: Request) {
         const generated = await saveCorrespondencePdf(conn, {
           id, userId: user.id, direction, date: letterDate, number, subject, body: summary ?? "", layout, confidentiality,
           recipient: [recipient, ...additionalRecipients.map(notaPartyLabel)].filter(Boolean).join("\n"),
-          author: author.name, authorTitle: senderTitle(author), reference: origin?.subject,
+          author: author.name, authorTitle: senderTitle(author), authorSignatureName: signatureAccountName(author),
+          reference: origin?.subject,
         }, stored);
         if (nota) await saveNotaSource(conn, id, generated.id, "GENERATED");
       } else if (original) {

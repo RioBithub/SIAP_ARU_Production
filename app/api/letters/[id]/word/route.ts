@@ -2,9 +2,9 @@ import { NextResponse } from "next/server";
 import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 import { auditLog } from "@/lib/audit";
 import { getCurrentUser } from "@/lib/auth";
-import { correspondenceDraft, senderTitle, wordSourceId } from "@/lib/correspondence-draft-data";
+import { correspondenceDraft, resolveCorrespondenceSigners, wordSourceId } from "@/lib/correspondence-draft-data";
 import { correspondenceDocumentStem, type CorrespondenceDocumentInput } from "@/lib/correspondence-document";
-import { emptyCorrespondenceLayout } from "@/lib/correspondence-layout";
+import { emptyCorrespondenceLayout, senderTitle, signatureAccountName } from "@/lib/correspondence-layout";
 import { renderCorrespondenceWord, WORD_MIME_TYPE } from "@/lib/correspondence-word";
 import { withTransaction } from "@/lib/db";
 import { getAccessibleLetter } from "@/lib/letter-access";
@@ -23,13 +23,13 @@ async function legacyWordInput(conn: PoolConnection, letter: RowDataPacket, user
   );
   const workflow = internal ? await v11Letter(letter.id, conn) : null;
   const authorId = notaAuthorId(letter, workflow);
-  const [[author]] = await conn.query<(RowDataPacket & Pick<SessionUser, "name" | "role" | "unit_name">)[]>(
-    "SELECT name,unit_name,role FROM siap_users WHERE id=?", [authorId],
+  const [[author]] = await conn.query<(RowDataPacket & Pick<SessionUser, "name" | "alias" | "role" | "unit_name">)[]>(
+    "SELECT name,alias,unit_name,role FROM siap_users WHERE id=?", [authorId],
   );
   const recipients = internal && workflow ? await listNotaRecipients(conn, letter.id) : [];
   const reference = workflow?.kind === "NOTA_REPLY" && letter.source_letter_id
     ? await getAccessibleLetter(user, letter.source_letter_id, conn) : null;
-  const layout = draft?.layout ?? emptyCorrespondenceLayout();
+  const layout = await resolveCorrespondenceSigners(conn, draft?.layout ?? emptyCorrespondenceLayout());
   return {
     direction: internal ? "INTERNAL" : "OUTGOING", number: letter.letter_number, date: date.value,
     subject: String(letter.subject), body: letter.summary ?? "",
@@ -37,6 +37,7 @@ async function legacyWordInput(conn: PoolConnection, letter: RowDataPacket, user
     confidentiality: String(letter.confidentiality),
     author: draft?.slots[0]?.name || author?.name || letter.sender || "",
     authorTitle: author ? senderTitle(author) : letter.sender || "",
+    authorSignatureName: author ? signatureAccountName(author) : undefined,
     reference: reference?.subject ?? null,
     layout,
   };

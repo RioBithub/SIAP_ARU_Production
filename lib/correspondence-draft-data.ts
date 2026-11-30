@@ -1,15 +1,45 @@
 import type { PoolConnection, RowDataPacket } from "mysql2/promise";
-import type { CorrespondenceLayout, DraftSignatureSlot } from "@/lib/correspondence-layout";
+import { senderTitle, signatureAccountName, type CorrespondenceLayout, type DraftSignatureSlot,
+  type SignatureAccount } from "@/lib/correspondence-layout";
 import { renderCorrespondencePdf } from "@/lib/correspondence-pdf";
 import { correspondenceDocumentStem, type CorrespondenceDocumentInput } from "@/lib/correspondence-document";
 import { insertLetterAttachment, type StoredLetterFile } from "@/lib/letter-uploads";
-import { ROLE_LABELS, type SessionUser } from "@/lib/types";
+import type { SessionUser } from "@/lib/types";
 import { saveProof } from "@/lib/v11-data";
 
-export function senderTitle(person: Pick<SessionUser, "unit_name" | "role">) {
-  const role = ROLE_LABELS[person.role];
-  return person.unit_name && (person.role === "MANAGER" || person.role === "STAFF")
-    ? role + " " + person.unit_name : role;
+export async function resolveCorrespondenceSigners(conn: Pick<PoolConnection, "query">, layout: CorrespondenceLayout) {
+  if (!layout.signers.length) return layout;
+
+  const [accounts] = await conn.query<(SignatureAccount & RowDataPacket)[]>(
+    "SELECT id,name,alias,role,unit_name FROM siap_users WHERE is_active=1",
+  );
+  const byId = new Map(accounts.map(account => [account.id, account]));
+  const byName = new Map<string, SignatureAccount | null>();
+  const nameKey = (name: string) => name.normalize("NFC").trim().replace(/\s+/g, " ").toLocaleLowerCase("id-ID");
+  for (const account of accounts) {
+    for (const name of [account.name, account.alias]) {
+      const key = name && nameKey(name);
+      if (!key) continue;
+      const previous = byName.get(key);
+      if (previous === undefined) byName.set(key, account);
+      else if (previous?.id !== account.id) byName.set(key, null);
+    }
+  }
+
+  return {
+    ...layout,
+    signers: layout.signers.map(person => {
+      const account = person.user_id ? byId.get(person.user_id) : byName.get(nameKey(person.name));
+      if (!account) {
+        if (!person.name) throw new Error("Pilih akun penandatangan yang aktif atau isi nama penandatangan.");
+        return person;
+      }
+      return {
+        ...person, user_id: account.id, name: signatureAccountName(account),
+        title: person.title || senderTitle(account).slice(0, 150),
+      };
+    }),
+  };
 }
 
 type StoredDraft = {
@@ -37,12 +67,13 @@ export function wordSourceId(draft: StoredDraft | null, sourceId: string | null 
 export async function saveCorrespondencePdf(conn: PoolConnection, input: CorrespondenceDocumentInput & {
   id: string; userId: string;
 }, staged: StoredLetterFile[]) {
-  const { id: letterId, userId, layout, ...snapshot } = input;
+  const { id: letterId, userId, layout: requestedLayout, ...snapshot } = input;
   const internal = input.direction === "INTERNAL";
   if (!input.body && !input.layout.blocks.length) throw new Error("Isi dokumen atau tambahkan tabel sebelum membuat PDF.");
   if (!internal && !input.layout.signers.length) throw new Error("Isi minimal satu penandatangan Surat Keluar.");
   if (!input.recipient) throw new Error("Pilih tujuan dokumen terlebih dahulu.");
-  const { bytes, slots } = await renderCorrespondencePdf(input);
+  const layout = await resolveCorrespondenceSigners(conn, requestedLayout);
+  const { bytes, slots } = await renderCorrespondencePdf({ ...snapshot, layout });
   const name = correspondenceDocumentStem(input, letterId) + ".pdf";
   const file = await saveProof(new File([new Uint8Array(bytes)], name, { type: "application/pdf" }), true, "ORIGINAL");
   staged.push(file);

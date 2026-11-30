@@ -1,10 +1,22 @@
 import type { SignatureAnnotation } from "@/lib/mekari-sign";
+import { ROLE_LABELS, type SessionUser } from "@/lib/types";
 
 export const SIGNATURE_POSITIONS = ["LEFT", "CENTER", "RIGHT"] as const;
 export const MAX_DOCUMENT_SIGNERS = 6;
 export const DRAFT_LIMITS = { blocks: 8, columns: 6, rows: 25, heading: 60, cell: 240 };
 
-export type SignatureLine = { name: string; title: string; position: typeof SIGNATURE_POSITIONS[number] };
+export type SignatureLine = { name: string; title: string; position: typeof SIGNATURE_POSITIONS[number]; user_id?: string };
+export type SignatureAccount = Pick<SessionUser, "id" | "name" | "alias" | "role" | "unit_name">;
+
+export function signatureAccountName(person: Pick<SignatureAccount, "name" | "alias">) {
+  return person.alias?.trim() || person.name;
+}
+
+export function senderTitle(person: Pick<SignatureAccount, "unit_name" | "role">) {
+  const role = ROLE_LABELS[person.role];
+  return person.unit_name && (person.role === "MANAGER" || person.role === "STAFF")
+    ? role + " " + person.unit_name : role;
+}
 export type DraftSignatureSlot = { name: string; annotation: SignatureAnnotation };
 export type DocumentBlock = { type: "TEXT"; text: string } | { type: "TABLE"; rows: string[][] };
 export type CorrespondenceLayout = {
@@ -77,9 +89,10 @@ export function checkedCorrespondenceLayout(value: unknown): CorrespondenceLayou
       const line = object(value);
       const name = field(line.name, 150);
       const title = field(line.title, 150);
+      const userId = field(line.user_id, 36);
       const position = SIGNATURE_POSITIONS.find(position => position === line.position);
-      if (!name || !position) throw new Error("Isi nama dan posisi untuk setiap penandatangan.");
-      return { name, title, position };
+      if ((!name && !userId) || !position) throw new Error("Isi nama atau pilih akun, lalu tentukan posisi penandatangan.");
+      return { name, title, position, ...(userId ? { user_id: userId } : {}) };
     }),
   };
 }

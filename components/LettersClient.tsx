@@ -21,7 +21,7 @@ import OutgoingSignaturePanel from "@/components/OutgoingSignaturePanel";
 import NotaDocumentPanel from "@/components/NotaDocumentPanel";
 import CorrespondenceLayoutFields from "@/components/CorrespondenceLayoutFields";
 import OutgoingDocumentPanel from "@/components/OutgoingDocumentPanel";
-import { emptyCorrespondenceLayout } from "@/lib/correspondence-layout";
+import { emptyCorrespondenceLayout, type SignatureAccount } from "@/lib/correspondence-layout";
 import { NOTA_NUMBER_CODES, type NumberSourceSettings } from "@/lib/correspondence-number-source";
 import NotaResponses from "@/components/NotaResponses";
 import NotaTargetFields from "@/components/NotaTargetFields";
@@ -32,7 +32,7 @@ type Direction="INCOMING"|"OUTGOING"|"INTERNAL";
 type Props={direction:Direction;user:SessionUser};
 type PendingAction={action:string;label:string;requiredComment?:boolean;issue?:boolean};
 
-type RoutingUser={id:string;name:string;role:Role;unit_name:string|null;v11_scope?:ManagerScope};
+type RoutingUser=SignatureAccount&{v11_scope?:ManagerScope};
 type ReplyRecipient = { id: string; name: string; unit: string | null };
 type ReplyOrigin = {
   id: string; subject: string; confidentiality: string;
@@ -994,7 +994,7 @@ export default function LettersClient({direction,user}:Props){
           <textarea className="textarea" name="summary" maxLength={5000}
             required={supportsSystemDraft&&documentSource==="GENERATED"&&!layout.blocks.length}/></label>
         {supportsSystemDraft&&documentSource==="GENERATED"&&<CorrespondenceLayoutFields layout={layout}
-          onChange={setLayout} outgoing={direction==="OUTGOING"} disabled={createBusy}/>}
+          onChange={setLayout} outgoing={direction==="OUTGOING"} signerAccounts={routingUsers} disabled={createBusy}/>}
         <div className="field full"><label>Catatan</label><textarea className="textarea" name="notes" placeholder="Catatan awal proses"/></div>
         {direction==="OUTGOING"&&(sourceDispositionId
           ?<div className="field full notice">Draf ini ditautkan ke Disposisi asal.</div>
@@ -1056,9 +1056,9 @@ export default function LettersClient({direction,user}:Props){
           {detail.business&&<BusinessDocumentSummary details={detail.business} documentType={detail.letter.document_type}/>}
           {direction!=="INTERNAL"&&<WorkflowSummary data={detail.v11} date={detail.letter.received_date} files={detail.attachments}/>}
           {detail.draftDocument&&<OutgoingDocumentPanel key={`outgoing-${detail.letter.id}`} id={detail.letter.id}
-            data={detail.draftDocument} refresh={()=>refreshDetail(detail.letter.id)}/>}
+            data={detail.draftDocument} signerAccounts={routingUsers} refresh={()=>refreshDetail(detail.letter.id)}/>}
           {detail.notaDocument&&<NotaDocumentPanel key={`nota-${detail.letter.id}`} id={detail.letter.id}
-            data={detail.notaDocument} assistants={routingUsers.filter(account=>account.role==="SECRETARIAT")}
+            data={detail.notaDocument} assistants={routingUsers.filter(account=>account.role==="SECRETARIAT")} signerAccounts={routingUsers}
             refresh={()=>refreshDetail(detail.letter.id)}/>}
           {detail.v11?.payment_documents && <PaymentDocumentsPanel key={`payment-${detail.letter.id}`} id={detail.letter.id}
             data={detail.v11.payment_documents} attachments={detail.attachments} onSaved={()=>refreshDetail(detail.letter.id)}/>}
