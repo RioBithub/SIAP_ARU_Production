@@ -14,15 +14,19 @@ function isNotaSeries(code: string) {
   return NOTA_NUMBER_CODES.some(candidate => candidate === code);
 }
 
+function checkFormatDocumentType(format: Format, documentType: string) {
+  if (documentType === "NOTA_DINAS"
+    ? !isNotaSeries(format.code) || !REGISTER_SHEETS.some(sheet => sheet.formatCode === format.code && sheet.documentType === format.document_type)
+    : format.document_type !== documentType) throw new Error("Format nomor tidak sesuai dengan jenis dokumen.");
+}
+
 async function lockedNumberFormat(conn: PoolConnection, formatId: string, documentType: string) {
   const [[format]] = await conn.query<(RowDataPacket & Format)[]>(
     "SELECT code,pattern,document_type,sequence_start FROM siap_number_formats WHERE id=? AND is_active=1 LIMIT 1 FOR UPDATE",
     [formatId],
   );
   if (!format) throw new Error("Format nomor surat tidak ditemukan / tidak aktif.");
-  if (documentType === "NOTA_DINAS"
-    ? !isNotaSeries(format.code) || !REGISTER_SHEETS.some(sheet => sheet.formatCode === format.code && sheet.documentType === format.document_type)
-    : format.document_type !== documentType) throw new Error("Format nomor tidak sesuai dengan jenis dokumen.");
+  checkFormatDocumentType(format, documentType);
   return format;
 }
 
@@ -124,7 +128,7 @@ async function legacyNumbers(conn: Queryable, formatId: string, year: number): P
   });
 }
 
-export async function previewOutgoingNumber(formatId: string, date: string, customBase?: number) {
+export async function previewOutgoingNumber(formatId: string, date: string, customBase?: number, documentType?: string) {
   const year = Number(date.slice(0, 4));
   const [rows] = await db.query<RowDataPacket[]>(
     `SELECT f.code, f.pattern, f.document_type, f.sequence_start, n.seq_base, n.variant,
@@ -134,9 +138,10 @@ export async function previewOutgoingNumber(formatId: string, date: string, cust
   );
   if (!rows.length) throw new Error("Format nomor surat tidak ditemukan atau tidak aktif.");
   const format = rows[0] as RowDataPacket & Format;
+  if (documentType) checkFormatDocumentType(format, documentType);
   const numbers = rows.filter(row => row.seq_base !== null) as RegisterNumber[];
   return { year, ...await planFromRegister(db, format,
-    numbers.concat(await legacyNumbers(db, formatId, year)), date, format.document_type, customBase) };
+    numbers.concat(await legacyNumbers(db, formatId, year)), date, documentType ?? format.document_type, customBase) };
 }
 
 /**

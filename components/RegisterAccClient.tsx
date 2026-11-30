@@ -18,6 +18,7 @@ import styles from "./RegisterAccClient.module.css";
 type DocumentType = { code: string; name: string };
 type Format = { id: string; code: string; name: string; document_type: string; is_active: number };
 type CreateMode = "GENERATED" | "UPLOAD";
+type NumberPreview = { query: string; rendered?: string; error?: string };
 type ImportResult = { inserted: number; duplicates: number; invalid: number; issues: string[]; sync: RegisterAccSync };
 
 async function requestData<T>(url: string, init: RequestInit = {}): Promise<T> {
@@ -68,17 +69,26 @@ export default function RegisterAccClient({ user }: { user: SessionUser }) {
   const [direction, setDirection] = useState<RegisterAccDirection>("OUTGOING");
   const [documentType, setDocumentType] = useState("SURAT_UMUM");
   const [formatId, setFormatId] = useState("");
+  const [letterDate, setLetterDate] = useState(jakartaDate);
+  const [letterNumber, setLetterNumber] = useState("");
+  const [numberPreview, setNumberPreview] = useState<NumberPreview | null>(null);
   const [layout, setLayout] = useState(emptyCorrespondenceLayout);
   const [importOpen, setImportOpen] = useState(false);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
   const [selected, setSelected] = useState<RegisterAccEntry | null>(null);
 
   const outgoing = direction === "OUTGOING";
+  const letterType = outgoing ? documentType : "NOTA_DINAS";
   const availableFormats = outgoing
     ? formats.filter(format => format.document_type === documentType)
     : formats.filter(format => NOTA_NUMBER_CODES.some(code => code === format.code))
       .sort((a, b) => NOTA_NUMBER_CODES.findIndex(code => code === a.code) - NOTA_NUMBER_CODES.findIndex(code => code === b.code));
   const selectedFormat = availableFormats.find(format => format.id === formatId) ?? availableFormats[0];
+  const hasExistingNumber = Boolean(letterNumber.trim());
+  const previewQuery = createMode && selectedFormat && letterDate && !hasExistingNumber
+    ? new URLSearchParams({ format_id: selectedFormat.id, date: letterDate, document_type: letterType }).toString()
+    : "";
+  const currentPreview = numberPreview?.query === previewQuery ? numberPreview : null;
 
   const load = useCallback(async (query: string) => {
     setLoading(true);
@@ -120,6 +130,24 @@ export default function RegisterAccClient({ user }: { user: SessionUser }) {
     }).catch(cause => setSetupError(cause instanceof Error ? cause.message : "Pengaturan persuratan belum dapat dimuat."));
   }, [load, openEntry]);
 
+  useEffect(() => {
+    setNumberPreview(null);
+    if (!previewQuery) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void requestData<{ rendered: string }>("/api/admin/number-formats/preview?" + previewQuery, { signal: controller.signal })
+        .then(({ rendered }) => {
+          if (!controller.signal.aborted) setNumberPreview({ query: previewQuery, rendered });
+        }).catch(cause => {
+          if (!controller.signal.aborted) setNumberPreview({
+            query: previewQuery,
+            error: cause instanceof Error ? cause.message : "Perkiraan nomor belum dapat dimuat.",
+          });
+        });
+    }, 180);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [previewQuery]);
+
   function clearFeedback() {
     setError("");
     setWarning("");
@@ -133,6 +161,8 @@ export default function RegisterAccClient({ user }: { user: SessionUser }) {
     setRequestKey(window.crypto.randomUUID());
     setDirection("OUTGOING");
     setFormatId("");
+    setLetterDate(jakartaDate());
+    setLetterNumber("");
     setLayout(emptyCorrespondenceLayout());
   }
 
@@ -147,7 +177,7 @@ export default function RegisterAccClient({ user }: { user: SessionUser }) {
     const form = new FormData(event.currentTarget);
     const fields = Object.fromEntries(form);
     const metadata = {
-      ...fields, file: undefined, source: createMode, direction, document_type: outgoing ? documentType : "NOTA_DINAS",
+      ...fields, file: undefined, source: createMode, direction, document_type: letterType,
       number_format_id: selectedFormat.id, request_key: requestKey, signed: fields.signed === "1",
       document_layout: createMode === "GENERATED" ? layout : undefined,
       business: typeof fields.business === "string" ? JSON.parse(fields.business) : undefined,
@@ -254,10 +284,16 @@ export default function RegisterAccClient({ user }: { user: SessionUser }) {
 
   return <main className="page">
     <header className={"page-head " + styles.header}>
-      <div><h2>Register ACC</h2><p>Daftarkan Surat Keluar dan Nota Dinas langsung. PDF bertanda tangan bisa ditambahkan setelah surat tercatat.</p></div>
-      <div className={styles.actions}>
-        <button className="btn btn-secondary" disabled={busy} onClick={() => startCreate("UPLOAD")}>Daftarkan PDF</button>
-        <button className="btn btn-primary" disabled={busy} onClick={() => startCreate("GENERATED")}>Buat Surat</button>
+      <div><h2>Register ACC</h2><p>Surat Keluar dan Nota Dinas langsung tercatat saat disimpan.</p></div>
+      <div className={styles.createOptions}>
+        <div>
+          <button className="btn btn-primary" aria-describedby="register-create-hint" disabled={busy} onClick={() => startCreate("GENERATED")}>Buat Surat</button>
+          <span id="register-create-hint" className="hint">Tulis surat dari template SIAP.</span>
+        </div>
+        <div>
+          <button className="btn btn-secondary" aria-describedby="register-upload-hint" disabled={busy} onClick={() => startCreate("UPLOAD")}>Daftarkan PDF</button>
+          <span id="register-upload-hint" className="hint">Unggah PDF yang sudah Anda miliki.</span>
+        </div>
       </div>
     </header>
 
@@ -291,7 +327,11 @@ export default function RegisterAccClient({ user }: { user: SessionUser }) {
       </table></div>
     </section>
 
-    {createMode && <Modal title={createMode === "GENERATED" ? "Buat Surat" : "Daftarkan PDF"} onClose={() => { if (!busy) setCreateMode(null); }}>
+    {createMode && <Modal title={createMode === "GENERATED" ? "Buat Surat" : "Daftarkan PDF"}
+      subtitle={createMode === "GENERATED"
+        ? "Isi surat di SIAP. Draf PDF dibuat sekaligus didaftarkan saat disimpan."
+        : "Daftarkan PDF draf atau PDF yang sudah ditandatangani."}
+      onClose={() => { if (!busy) setCreateMode(null); }}>
       <form className="form-grid" onSubmit={create}>
         <label className="field"><span>Arah surat</span>
           <select className="select" value={direction} disabled={busy} onChange={event => { setDirection(event.target.value as RegisterAccDirection); setFormatId(""); }}>
@@ -310,12 +350,21 @@ export default function RegisterAccClient({ user }: { user: SessionUser }) {
           </select>
         </label>
         <label className="field"><span>Nomor surat yang sudah ada</span>
-          <input className="input" name="letter_number" maxLength={255} placeholder="Kosongkan untuk nomor otomatis" disabled={busy}/>
+          <input className="input" name="letter_number" maxLength={255} placeholder="Kosongkan untuk nomor otomatis" disabled={busy}
+            value={letterNumber} onChange={event => setLetterNumber(event.target.value)}/>
+          {hasExistingNumber && <span className="hint">Nomor ini akan dicatat saat disimpan.</span>}
         </label>
-        <label className="field"><span>Tanggal surat</span><input className="input" name="letter_date" type="date" defaultValue={jakartaDate()} required disabled={busy}/></label>
+        <label className="field"><span>Tanggal surat</span><input className="input" name="letter_date" type="date" value={letterDate}
+          onChange={event => setLetterDate(event.target.value)} required disabled={busy}/></label>
         <label className="field"><span>Sifat</span><select className="select" name="confidentiality" disabled={busy}>
           <option value="BIASA">Biasa</option><option value="PENTING">Penting</option><option value="RAHASIA">Rahasia</option>
         </select></label>
+        {!hasExistingNumber && <div className={"field full notice " + styles.numberPreview} role="status">
+          <b>Perkiraan nomor surat</b>
+          {currentPreview?.rendered && <strong>{currentPreview.rendered}</strong>}
+          <span>{currentPreview?.error || (currentPreview?.rendered ? "Nomor resmi ditetapkan saat surat disimpan."
+            : previewQuery ? "Menghitung perkiraan nomor…" : "Pilih format nomor dan tanggal surat.")}</span>
+        </div>}
         <label className="field full"><span>Perihal</span><input className="input" name="subject" maxLength={500} required disabled={busy}/></label>
         <label className="field full"><span>Tujuan surat</span><input className="input" name="recipient" maxLength={255} required disabled={busy}/></label>
 

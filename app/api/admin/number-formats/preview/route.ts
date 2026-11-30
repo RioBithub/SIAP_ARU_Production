@@ -13,7 +13,8 @@ export async function GET(request: Request) {
   try {
     const custom = params.get("base");
     const data = await previewOutgoingNumber(formatId,
-      checkedDate(params.get("date"), "Tanggal Surat"), custom ? Number(custom) : undefined);
+      checkedDate(params.get("date"), "Tanggal Surat"), custom ? Number(custom) : undefined,
+      params.get("document_type") || undefined);
     return NextResponse.json({ ok: true, data }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     return NextResponse.json({ ok: false, error: error instanceof Error && !("code" in error)

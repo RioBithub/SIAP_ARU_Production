@@ -19,6 +19,27 @@
   justify-content: space-between;
 }
 
+.createOptions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.createOptions > div {
+  display: grid;
+  gap: 4px;
+}
+
+.numberPreview {
+  gap: 3px;
+}
+
+.numberPreview strong {
+  color: var(--navy);
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+
 .toolbar {
   padding: 14px 16px;
   justify-content: space-between;
